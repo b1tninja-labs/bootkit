@@ -6,7 +6,7 @@ rust-version = "1.85"
 description = "Read-only, sans-I/O examiner for boot artifacts: Boot Loader Specification entries, shim SBAT metadata and MBR boot-code regions. Examines only; never boots, runs or installs anything"
 license = "Apache-2.0"
 readme = "README.md"
-# The repository does not exist yet; this is the future URL under the owner's organisation (docs/publishing.md).
+# The repository was created on 2026-12-05 (docs/publishing.md).
 repository = "https://github.com/b1tninja-labs/bootkit"
 keywords = ["boot", "bootloader", "sbat", "grub", "no-std"]
 categories = ["parser-implementations", "no-std"]

@@ -1,8 +1,8 @@
 # Publishing to crates.io
 
 Nothing here has been run. The crates are not published, `publish = false` is still set in both `Cargo.toml` files,
-and the GitHub repository `b1tninja-labs/bootkit` **does not exist yet** and must not be created without the owner's
-word. This page prepares the setup so that a release is a tag push. It follows the family template (`rdpkit`'s
+and the GitHub repository `b1tninja-labs/bootkit` was created (public) on 2026-12-05 at the owner's word; no tag has
+been pushed and nothing is published. This page prepares the setup so that a release is a tag push. It follows the family template (`rdpkit`'s
 `docs/publishing.md` and `.github/workflows/release.yml`, read 2026-12-05).
 
 Trusted Publishing facts come from the crates.io page <https://crates.io/docs/trusted-publishing> as summarised in the
@@ -17,7 +17,7 @@ template; re-read that page before relying on a detail, since crates.io changes.
   are the template's (checkout v6, `dtolnay/rust-toolchain` stable, crates-io-auth-action v1.0.6); update a pin
   deliberately. It publishes the library only.
 - `Cargo.toml` metadata for both crates: `description`, `license` (Apache-2.0), `readme` (library), `repository`
-  (the **future** URL `https://github.com/b1tninja-labs/bootkit`), five keywords at most, `categories`,
+  (`https://github.com/b1tninja-labs/bootkit`, created 2026-12-05), five keywords at most, `categories`,
   `rust-version` 1.85. The library also sets `exclude = [".github/", ".claude/"]`. `publish = false` is untouched.
 - `ci.yml` still uses floating action tags; pin them the same way when it is next edited.
 
@@ -58,7 +58,7 @@ release; if a test ever needs a real boot sector or image, keep it out of the pa
 
 1. Check the name is still free: `https://crates.io/api/v1/crates/bootkit` answers 404 when free (names are first come).
    `PLAN.md` records it free on 2026-12-04; `bootkit-cli` was not looked up.
-2. Create the GitHub repository `b1tninja-labs/bootkit` (only when the owner says so) and push.
+2. The GitHub repository exists (done 2026-12-05).
 3. Remove `publish = false` from the crate to publish, only when the owner says to publish.
 4. The owner publishes `0.1.0` once with an API token from a terminal (`cargo login`, then `cargo publish -p
    bootkit`). Trusted Publishing needs the crate to exist already; the token is never stored in a repository or given
