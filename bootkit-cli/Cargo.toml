@@ -11,8 +11,7 @@ keywords = ["boot", "bootloader", "sbat", "grub", "cli"]
 categories = ["command-line-utilities"]
 readme = "README.md"
 include = ["src/**", "tests/**", "README.md", "LICENSE"]
-# Same rule as the library: publishing is the owner's decision.
-publish = false
+# Published to crates.io on the owner's decision of 2026-12-05.
 
 [[bin]]
 name = "bootkit-cli"
