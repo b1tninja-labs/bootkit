@@ -7,6 +7,7 @@ the bytes and passes them in.
 Status: early (version 0.1.0, `publish = false`). Built so far:
 
 - Boot Loader Specification Type #1 entries (`*.conf`) and boot-counting file names (`bls`).
+- El Torito boot records and catalogs (`eltorito`), from bytes the caller read out of an ISO image.
 - shim SBAT text, from an image's `.sbat` section or an `SbatLevel` payload (`sbat`).
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
   digest (`mbr`).
@@ -37,7 +38,7 @@ assert_eq!(sbat[1].generation, 2);
 ## Command line
 
 ```text
-bootkit-cli <sector|entry|sbat|loader|grub|bcd> [--text] [--max-bytes N] <path>
+bootkit-cli <sector|entry|sbat|loader|grub|eltorito|bcd> [--text] [--max-bytes N] <path>
 ```
 
 It reads the one file you name, read-only, and prints one line of JSON (or a human view with

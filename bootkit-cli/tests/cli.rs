@@ -180,7 +180,7 @@ fn hostile_input_never_crashes_and_output_is_bounded() {
         b"menuentry '\x01\x02 {{{ } }} \\\"\n\n\"unterminated\nset a=\n,\n,,,,\n".repeat(500);
     for (i, data) in [noise, nasty].iter().enumerate() {
         let p = tmp.file(&format!("in{i}"), data);
-        for cmd in ["sector", "entry", "sbat", "loader", "grub"] {
+        for cmd in ["sector", "entry", "sbat", "loader", "grub", "eltorito"] {
             let o = run(&[cmd, &p]);
             let code = o.status.code().unwrap();
             assert!(matches!(code, 0 | 2), "{cmd} on input {i}: exit {code}");
@@ -201,4 +201,55 @@ fn hostile_input_never_crashes_and_output_is_bounded() {
             );
         }
     }
+}
+
+#[test]
+fn eltorito_reads_the_boot_record_and_catalog_from_an_image() {
+    let tmp = Tmp::new("eltorito");
+    let mut img = vec![0u8; 20 * 2048];
+    let rec = 17 * 2048;
+    img[rec + 1..rec + 6].copy_from_slice(b"CD001");
+    img[rec + 6] = 1;
+    img[rec + 7..rec + 30].copy_from_slice(b"EL TORITO SPECIFICATION");
+    img[rec + 0x47..rec + 0x4B].copy_from_slice(&19u32.to_le_bytes());
+    let cat = 19 * 2048;
+    img[cat] = 1;
+    img[cat + 4..cat + 11].copy_from_slice(b"ACME CD");
+    img[cat + 0x1E] = 0x55;
+    img[cat + 0x1F] = 0xAA;
+    let sum = img[cat..cat + 32].chunks_exact(2).fold(0u16, |a, w| {
+        a.wrapping_add(u16::from_le_bytes([w[0], w[1]]))
+    });
+    img[cat + 0x1C..cat + 0x1E].copy_from_slice(&0u16.wrapping_sub(sum).to_le_bytes());
+    img[cat + 32] = 0x88;
+    img[cat + 38..cat + 40].copy_from_slice(&4u16.to_le_bytes());
+    img[cat + 40..cat + 44].copy_from_slice(&21u32.to_le_bytes());
+    let o = run(&["eltorito", &tmp.file("a.iso", &img)]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let s = out(&o);
+    assert!(s.contains("\"catalog_sector\":19"), "{s}");
+    assert!(
+        s.contains("\"type\":\"boot\",\"bootable\":true,\"media_type\":0"),
+        "{s}"
+    );
+    assert!(s.contains("\"sector_count\":4,\"load_rba\":21"), "{s}");
+    // an image without a boot record, a short image, and a catalog pointer past the end are invalid
+    assert_eq!(
+        run(&["eltorito", &tmp.file("plain.iso", &vec![0u8; 40_000])])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        run(&["eltorito", &tmp.file("short.iso", &[0u8; 100])])
+            .status
+            .code(),
+        Some(2)
+    );
+    let mut far = img.clone();
+    far[rec + 0x47..rec + 0x4B].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(
+        run(&["eltorito", &tmp.file("far.iso", &far)]).status.code(),
+        Some(2)
+    );
 }

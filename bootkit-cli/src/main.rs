@@ -4,7 +4,7 @@
 //! human view with `--text`. It **only reads**: it opens the one file given, read-only, never
 //! boots, emulates, runs or installs anything, opens no other file and uses no network.
 //!
-//! Commands: `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
+//! Commands: `eltorito` (an ISO image: the El Torito boot record at sector 17 and its boot catalog; reads two bounded ranges), `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
 //! (a Boot Loader Specification Type #1 entry; boot counting is read from the file name), `sbat`
 //! (`.sbat` or `SbatLevel` text), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
 //! `grub.cfg`), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
@@ -18,14 +18,20 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::Read as _;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::process::ExitCode;
 
-use bootkit::{bls, grub, loader, sbat, sector};
+use bootkit::{bls, eltorito, grub, loader, sbat, sector};
 
 const DEFAULT_MAX: u64 = 1 << 20;
 const HARD_MAX: u64 = 16 << 20;
 const SECTOR_READ: u64 = 4096;
+/// ISO 9660 logical sector size, assumed (ECMA-119 allows others; the usual value is 2048).
+const ISO_SECTOR: u64 = 2048;
+/// The boot record is at sector 17 (El Torito 1.0, section 2).
+const BOOT_RECORD_SECTOR: u64 = 17;
+/// The catalog is read from its first sector, at most this many bytes (128 records).
+const CATALOG_READ: u64 = 4096;
 
 struct Failure {
     kind: &'static str,
@@ -210,6 +216,99 @@ fn cmd_entry(data: &[u8], path: &str) -> Result<Report, Failure> {
     Ok(Report { json, text })
 }
 
+fn read_at(path: &str, offset: u64, len: u64) -> Result<Vec<u8>, Failure> {
+    let mut file = File::open(path).map_err(|e| fail("io", e.to_string(), 4))?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| fail("io", e.to_string(), 4))?;
+    let mut buf = Vec::new();
+    file.take(len)
+        .read_to_end(&mut buf)
+        .map_err(|e| fail("io", e.to_string(), 4))?;
+    Ok(buf)
+}
+
+fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
+    let meta = std::fs::metadata(path).map_err(|e| fail("io", e.to_string(), 4))?;
+    if !meta.is_file() {
+        return Err(fail("io", "not a regular file", 4));
+    }
+    let rec_bytes = read_at(path, BOOT_RECORD_SECTOR * ISO_SECTOR, ISO_SECTOR)?;
+    let rec = eltorito::parse_boot_record(&rec_bytes).map_err(|e| {
+        fail(
+            "invalid",
+            format!("no El Torito boot record at sector 17: {e:?}"),
+            2,
+        )
+    })?;
+    let cat_bytes = read_at(
+        path,
+        u64::from(rec.catalog_sector) * ISO_SECTOR,
+        CATALOG_READ,
+    )?;
+    let cat = eltorito::parse_catalog(&cat_bytes)
+        .map_err(|e| fail("invalid", format!("boot catalog: {e:?}"), 2))?;
+    let entries: Vec<String> = cat
+        .entries
+        .iter()
+        .filter(|e| !matches!(e, eltorito::Entry::Empty))
+        .map(|e| match e {
+            eltorito::Entry::Boot(b) => format!(
+                "{{\"type\":\"boot\",\"bootable\":{},\"media_type\":{},\"load_segment\":{},\"system_type\":{},\"sector_count\":{},\"load_rba\":{},\"section_entry\":{}}}",
+                b.indicator == 0x88, b.media_type, b.load_segment, b.system_type, b.sector_count, b.load_rba, b.is_section_entry
+            ),
+            eltorito::Entry::Header(h) => format!(
+                "{{\"type\":\"section_header\",\"final\":{},\"platform_id\":{},\"entry_count\":{},\"id\":{}}}",
+                h.indicator == 0x91, h.platform_id, h.entry_count, js(ascii_view(h.id_string).trim_end_matches('.'))
+            ),
+            eltorito::Entry::Extension { more } => format!("{{\"type\":\"extension\",\"more\":{more}}}"),
+            eltorito::Entry::Unknown(b) => format!("{{\"type\":\"unknown\",\"first_byte\":{b}}}"),
+            eltorito::Entry::Empty => String::new(),
+        })
+        .collect();
+    let json = format!(
+        "{{\"kind\":\"eltorito\",\"catalog_sector\":{},\"platform_id\":{},\"validation_id\":{},\"entries\":[{}]}}",
+        rec.catalog_sector,
+        cat.validation.platform_id,
+        js(ascii_view(cat.validation.id_string).trim_end_matches('.')),
+        entries.join(",")
+    );
+    let mut text = format!(
+        "boot catalog at sector {} (platform {}, id {:?})
+",
+        rec.catalog_sector,
+        cat.validation.platform_id,
+        ascii_view(cat.validation.id_string).trim_end_matches('.')
+    );
+    for e in &cat.entries {
+        match e {
+            eltorito::Entry::Boot(b) => {
+                let _ = writeln!(
+                    text,
+                    "  {} entry: {} media {} at RBA {} ({} sectors)",
+                    if b.is_section_entry {
+                        "section"
+                    } else {
+                        "default"
+                    },
+                    if b.indicator == 0x88 {
+                        "bootable"
+                    } else {
+                        "not bootable"
+                    },
+                    b.media_type,
+                    b.load_rba,
+                    b.sector_count
+                );
+            }
+            eltorito::Entry::Header(h) => {
+                let _ = writeln!(text, "  section header: {} entries", h.entry_count);
+            }
+            _ => {}
+        }
+    }
+    Ok(Report { json, text })
+}
+
 fn cmd_sbat(data: &[u8]) -> Result<Report, Failure> {
     let v = sbat::parse(data).map_err(|e| fail("invalid", format!("{e:?}"), 2))?;
     let items: Vec<String> = v
@@ -353,7 +452,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
     let [command, path] = positional[..] else {
         return Err(fail(
             "usage",
-            "usage: bootkit-cli <sector|entry|sbat|loader|grub|bcd> [--text] [--max-bytes N] <path>",
+            "usage: bootkit-cli <sector|entry|sbat|loader|grub|eltorito|bcd> [--text] [--max-bytes N] <path>",
             4,
         ));
     };
@@ -363,6 +462,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
         "sbat" => cmd_sbat(&read_bounded(path, max, true)?)?,
         "loader" => cmd_loader(&read_bounded(path, max, true)?)?,
         "grub" => cmd_grub(&read_bounded(path, max, true)?)?,
+        "eltorito" => cmd_eltorito(path)?,
         "bcd" => {
             return Err(fail(
                 "unsupported",

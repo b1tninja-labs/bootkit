@@ -148,3 +148,13 @@ Still to re-read raw: everything else listed as web-read above.
 | `https://raw.githubusercontent.com/systemd/systemd/main/man/loader.conf.xml` (22,473 bytes) | `ec198bb00af74ffea73642e7f9c8e32c11a31e5f1e65fb382807660718a264fe` | UTF-8; lines separated by line feed; empty and `#` lines ignored; other lines are "an option name, followed by whitespace, and the option value"; the 14 option names in `loader::KNOWN_OPTIONS`; booleans `yes/y/true/t/on/1` and `no/n/false/f/off/0` (not interpreted yet). **Not stated:** that whitespace means space or tab only |
 | `https://www.gnu.org/software/grub/manual/grub/grub.html` (1,136,066 bytes, read the whole file as text) | `ed9c8c1552b184f2292d8dbf00025de2194f4ba227060e01adf90aaa5c332fe3` | 17.1.1 `menuentry` signature with `--class`, `--users`, `--unrestricted`, `--hotkey`, `--id`, and "title always assigned to $1"; 17.1.2 `submenu`; the quoting section: backslash, single quotes (literal), double quotes (`$` and `\` special); the manual states no formal grammar. The scan in `src/grub.rs` is partial by design and says so |
 | fatgen103 v1.03 (text extract, not in the corpus) | not hashed | `BS_jmpBoot` offset 0 size 3 with forms `EB ?? 90` and `E9 ?? ??`; `BS_OEMName` offset 3 size 8; `BPB_BytsPerSec` offset 11 |
+
+### El Torito, built 2026-12-05 (`src/eltorito.rs`)
+
+The specification text used is the `pdftotext` extraction of the Princeton web copy (`D:	emp\claudeootkit-research\eltorito.txt`); the PDF was not viewed as a picture. Unverified readings, each also stated in the module documentation:
+
+- multi-byte fields (Word, Dword) are **little-endian**: the text does not say so;
+- the catalog entry is **32 bytes** (Figures 2 to 6 run from offset 0 to 1F); the prose says "20 byte entries ... 40 entries to the sector", which is hexadecimal without a marker;
+- Figure 7 prints the catalog pointer at 47-4A and the following unused range as 4A-7FF (overlapping); the pointer is read as the four bytes 0x47 to 0x4A;
+- the Section Entry Extension (Figure 6) has its byte labels shifted in the extraction; it is read as byte 0 = `0x44`, byte 1 bit 5 = another extension follows;
+- the boot record sits at sector 17 of the last session and the sector size is 2048: the text says sector 11 (hexadecimal) and the ISO 9660 sector size is `iso9660`'s.
