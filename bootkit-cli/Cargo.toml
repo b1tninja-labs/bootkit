@@ -9,6 +9,8 @@ license = "Apache-2.0"
 repository = "https://github.com/b1tninja-labs/bootkit"
 keywords = ["boot", "bootloader", "sbat", "grub", "cli"]
 categories = ["command-line-utilities"]
+readme = "README.md"
+include = ["src/**", "tests/**", "README.md", "LICENSE"]
 # Same rule as the library: publishing is the owner's decision.
 publish = false
 
@@ -17,7 +19,7 @@ name = "bootkit-cli"
 path = "src/main.rs"
 
 [dependencies]
-bootkit = { path = ".." }
+bootkit = { path = "..", version = "0.1.0" }
 
 [lints.rust]
 unsafe_code = "forbid"

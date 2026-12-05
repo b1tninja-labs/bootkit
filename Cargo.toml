@@ -10,7 +10,11 @@ readme = "README.md"
 repository = "https://github.com/b1tninja-labs/bootkit"
 keywords = ["boot", "bootloader", "sbat", "grub", "no-std"]
 categories = ["parser-implementations", "no-std"]
-exclude = [".github/", ".claude/"]
+include = [
+    "src/**", "tests/**", "README.md", "CHANGELOG.md", "LICENSE", "PLAN.md", "ROADMAP.md", "AGENTS.md",
+    "CONTRIBUTING.md", "docs/layout.md", "docs/msrv.md", "docs/sources.md", "docs/publishing.md",
+    "clippy.toml", "rustfmt.toml", "rust-toolchain.toml",
+]
 publish = false # remove once the name is confirmed free: python names.py --crates bootkit
 
 [lints.rust]

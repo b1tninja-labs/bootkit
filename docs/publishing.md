@@ -18,7 +18,7 @@ template; re-read that page before relying on a detail, since crates.io changes.
   deliberately. It publishes the library only.
 - `Cargo.toml` metadata for both crates: `description`, `license` (Apache-2.0), `readme` (library), `repository`
   (`https://github.com/b1tninja-labs/bootkit`, created 2026-12-05), five keywords at most, `categories`,
-  `rust-version` 1.85. The library also sets `exclude = [".github/", ".claude/"]`. `publish = false` is untouched.
+  `rust-version` 1.85. Both crates set an `include` allow-list. `publish = false` is untouched.
 - `ci.yml` still uses floating action tags; pin them the same way when it is next edited.
 
 ## What would ship (`cargo package --list -p bootkit`, 2026-12-05)
@@ -38,11 +38,20 @@ template; re-read that page before relying on a detail, since crates.io changes.
 `bootkit-cli` would ship `src/main.rs`, `tests/bcd.rs`, `tests/cli.rs` and the manifest. Re-run the list before each
 release; if a test ever needs a real boot sector or image, keep it out of the package with `exclude`.
 
-## Path dependencies that must change (not changed yet)
+## Packaging checks (2026-12-05)
 
-- `bootkit-cli/Cargo.toml`: `bootkit = { path = ".." }` must become `bootkit = { path = "..", version = "0.1.0" }`.
-  `cargo package -p bootkit-cli` fails today with "dependency `bootkit` does not specify a version", which is the
-  intended safety until then.
+- `cargo package -p bootkit` **verifies** (it builds the packaged copy): 36 files, 107.6 KiB (36.0 KiB compressed), chosen by an
+  `include` allow-list in `Cargo.toml` (source, tests, markdown documents, `LICENSE`, configuration). No boot sector, image,
+  capture or credential is in the list.
+- `cargo package -p bootkit-cli` **cannot verify yet**: it fails with "no matching package named `bootkit` found" because
+  the dependency is not on the crates.io index. Its list was checked only: `Cargo.toml`, `README.md`, `LICENSE`,
+  `src/main.rs`, `tests/bcd.rs`, `tests/cli.rs`. It verifies after `bootkit` 0.1.0 is published.
+
+## Path dependencies
+
+(Already done 2026-12-05: `bootkit-cli` carries `version = "0.1.0"` next to its path.)
+
+- `bootkit-cli/Cargo.toml`: `bootkit = { path = "..", version = "0.1.0" }`; publish `bootkit` first.
 - `bootkit` has no dependency at all, and its dev-dependencies are none. Neighbour crates (`pekit`, `diskkit`,
   `efikit`, ...) are not dependencies; if a later row adds one, it must be published first.
 
