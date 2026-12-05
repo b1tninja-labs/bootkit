@@ -1,19 +1,46 @@
 # bootkit
 
-Read-only, sans-I/O examiner for boot artifacts: BIOS boot code, Windows boot manager and BCD entries, Linux unified kernel images and boot entries, shim and SBAT metadata
+A read-only, sans-I/O library that **examines** boot artifacts a caller already holds as bytes. It
+**never boots, emulates, runs or installs** anything, and it never opens a file: the caller reads
+the bytes and passes them in.
 
-Status: scaffold. Nothing here is implemented beyond `name()`.
+Status: early (version 0.1.0, `publish = false`). Built so far:
 
-## Use
+- Boot Loader Specification Type #1 entries (`*.conf`) and boot-counting file names (`bls`).
+- shim SBAT text, from an image's `.sbat` section or an `SbatLevel` payload (`sbat`).
+- The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
+  digest (`mbr`).
 
-    cargo add bootkit    # after the first publish; the name is not yet reserved
-    cargo run
+`ROADMAP.md` lists everything else (39 rows, most open) and `docs/sources.md` the sources.
+Linux kernel images and unified kernel images are `kimgkit`'s: an entry that names one is reported
+as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
+`sbkit`'s call.
+
+## Example
+
+```rust
+use bootkit::bls::{Entry, ImageKind, parse_boot_count};
+use bootkit::sbat;
+
+let entry = Entry::parse(b"title Example OS\nlinux /os/vmlinuz\ninitrd /os/initrd\n").unwrap();
+assert_eq!(entry.get("title"), Some("Example OS"));
+assert_eq!(entry.images()[0].kind, ImageKind::Linux); // named, not read: see `kimgkit`
+
+let count = parse_boot_count("example-6.1+3-1.conf").unwrap();
+assert_eq!((count.tries_left, count.tries_done), (3, 1));
+
+let sbat = sbat::parse(b"sbat,1,SBAT Version,sbat,1,https://example.invalid\ngrub,2\n").unwrap();
+assert_eq!(sbat[1].component, "grub");
+assert_eq!(sbat[1].generation, 2);
+```
 
 ## Develop
 
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
-    cargo doc --no-deps
+```text
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo doc --no-deps
+```
 
 Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.

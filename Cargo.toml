@@ -3,9 +3,10 @@ name = "bootkit"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Read-only, sans-I/O examiner for boot artifacts: BIOS boot code, Windows boot manager and BCD entries, Linux unified kernel images and boot entries, shim and SBAT metadata"
+description = "Read-only, sans-I/O examiner for boot artifacts: Boot Loader Specification entries, shim SBAT metadata and MBR boot-code regions. Examines only; never boots, runs or installs anything"
 license = "Apache-2.0"
 readme = "README.md"
+# repository = to be set when the owner decides where the repository lives; none exists yet
 publish = false # remove once the name is confirmed free: python names.py --crates bootkit
 
 [lints.rust]

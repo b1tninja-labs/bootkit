@@ -127,3 +127,15 @@ Sizes are the fetch tool's estimates, not measurements.
 - Every web-read name above came through a summarising fetch tool. `src.recheck` re-fetches raw text, records sha256 and
   date, and confirms each key name before a row is built.
 - Name: `bootkit` was checked 2026-12-04 (`PLAN.md`); trademarks were not.
+
+## Raw re-read (2026-12-05, closes `src.recheck` for two sources)
+
+Fetched with `curl` (not a summarising tool), read in the parts the built rows use, and the examples used in tests are
+taken from them:
+
+| Source | sha256 of the fetched bytes | Confirmed |
+|---|---|---|
+| `https://raw.githubusercontent.com/rhboot/shim/main/SBAT.md` (30,072 bytes) | `d7662b1f5b24a1046b53da6b9adf49d5191e5ba50bf5d3318580f04e56720e69` | `.sbat` is "comma separated values, or more specifically ASCII encoded strings"; the six columns and their names; example `.sbat` and SbatLevel payloads (two-field lines `sbat,1`, `shim,1`, ...). **Not stated:** generation radix or range, blank lines, NUL padding, commas inside the URL: `src/sbat.rs` documents these as its own policy |
+| `https://uapi-group.org/specifications/specs/boot_loader_specification/` (60,190 bytes of HTML) | `471509053b4c3620dd87d30f5a73298caa2832bdcec911a341f922af20b6844d` | Type #1 entries are UTF-8 text with single-newline lines; `#` lines are comments; first word is the key, "separated by one or more spaces from the value"; the 15 keys of `bls::KNOWN_KEYS`; `initrd`, `options`, `extra` may repeat; each entry "must include at least a `linux` or an `efi` key"; `uki` and `uki-url` descriptions; boot counting `+N` then optionally `-M` immediately before `.conf` or `.efi`, "tries left" and "tries done", a missing second counter is zero, a zero "tries left" is "bad". **Not stated:** blank lines, a key with no value, tabs, carriage returns: policy in `src/bls.rs` |
+
+Still to re-read raw: everything else listed as web-read above.
