@@ -10,5 +10,6 @@
   caller-supplied digest.
 - `loader`: systemd-boot `loader.conf` lines; `grub`: a text scan of `grub.cfg`; `sector`: first-sector facts.
 - `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
+- `bls`: path constants and the entry/Type #2 file-name rules; `loader::interpret`: value grammars of `loader.conf` options.
 - The library is `no_std` with `alloc`.
 - `ROADMAP.md` (43 rows, 14 built) and `docs/sources.md` (sources and what is unverified).

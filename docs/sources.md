@@ -105,6 +105,7 @@ Sizes are the fetch tool's estimates, not measurements.
 |---|---|---|---|---|
 | C1 | **`uefi` served by MCP** (exists on disk) | restart the primarysource server so `uefi_*` tools expose UEFI 2.11 ch.3, 5, 13 | already 11 MB local | none blocked; rows cite the HTML path until then |
 | C2 | **UAPI group specifications** | Boot Loader Specification, Discoverable Partitions, and the UKI specification (for `vmlinuxkit`) | 3 pages, about 14,000 words | `bls.*`, `bls.paths`, `bls.sort` (version-compare text) |
+| C2b | **UAPI Version Format Specification** (UAPI.10, linked from the Boot Loader Specification's Sorting section) | the version comparison algorithm | one page | `bls.sort` |
 | C3 | **shim documentation** | `SBAT.md`; shim README and `MokManager`/`SbatLevel` notes if they carry layout | about 3,300 words plus a few pages | `sbat.*` |
 | C4 | **systemd boot documentation** | raw man XML of `systemd-boot`, `systemd-stub`, `loader.conf`, `bootctl`, `kernel-install`, and `BOOT_LOADER_INTERFACE.md` | about 30,000 words | `loaderconf.parse`, `loader.vars.names` |
 | C5 | **GRUB manual** | the manual from gnu.org, chapters 6, 15, 16 (module list excluded), 17, 19 | whole manual about 590,000 characters; the used chapters perhaps a fifth | `grub.*`, `sbat.grub` |

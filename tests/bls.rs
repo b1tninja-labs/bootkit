@@ -1,6 +1,6 @@
 //! Built rows have tests; the others are stubs that stay `#[ignore]` with their row id until built, never deleted.
 
-use bootkit::bls::{BlsError, Entry, ImageKind, parse_boot_count};
+use bootkit::bls::{self, BlsError, Entry, ImageKind, parse_boot_count};
 use bootkit::loader;
 
 #[test]
@@ -48,8 +48,36 @@ fn bls_type1_names_image() {
 }
 
 #[test]
-#[ignore = "bls.paths: not built; see ROADMAP.md"]
-fn bls_paths() {}
+fn bls_paths() {
+    assert_eq!(bls::ENTRIES_DIR, "/loader/entries/");
+    assert_eq!(bls::ENTRIES_SREL, "/loader/entries.srel");
+    assert_eq!(bls::ENTRIES_SREL_CONTENT, "type1");
+    assert_eq!(bls::TYPE2_DIR, "/EFI/Linux/");
+    assert_eq!(bls::ESP_TYPE_GUID, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b");
+    assert_eq!(
+        bls::XBOOTLDR_TYPE_GUID,
+        "bc13c2ff-59e6-4262-a352-b275fd6f7172"
+    );
+    assert_eq!(bls::MBR_BOOT_TYPE, 0xEA);
+    assert!(bls::is_entry_file_name("6a98-3.8.0-2.fc19.x86_64.conf"));
+    assert!(bls::is_entry_file_name("a+3-1.conf"));
+    assert!(
+        !bls::is_entry_file_name(".hidden.conf"),
+        "names starting with a dot are skipped"
+    );
+    assert!(!bls::is_entry_file_name("a b.conf"));
+    assert!(!bls::is_entry_file_name("caf\u{e9}.conf"));
+    assert!(!bls::is_entry_file_name("a.efi"));
+    assert!(!bls::is_entry_file_name(".conf"));
+    assert!(bls::is_entry_file_name(&format!(
+        "{}.conf",
+        "a".repeat(250)
+    )));
+    assert!(
+        !bls::is_entry_file_name(&format!("{}.conf", "a".repeat(251))),
+        "at most 255 bytes"
+    );
+}
 
 #[test]
 fn bls_counting() {
@@ -80,8 +108,18 @@ fn bls_counting() {
 fn bls_sort() {}
 
 #[test]
-#[ignore = "bls.type2: not built; see ROADMAP.md"]
-fn bls_type2() {}
+fn bls_type2() {
+    assert!(bls::is_type2_file_name("fedora-6.1.efi"));
+    assert!(bls::is_type2_file_name("fedora-6.1+3.efi"));
+    assert!(!bls::is_type2_file_name("fedora.conf"));
+    assert!(!bls::is_type2_file_name("x y.efi"));
+    assert_eq!(
+        bls::parse_boot_count("fedora-6.1+3.efi")
+            .unwrap()
+            .tries_left,
+        3
+    );
+}
 
 #[test]
 fn loaderconf_parse() {
@@ -113,5 +151,46 @@ beep
 fn loader_vars_names() {}
 
 #[test]
-#[ignore = "loaderconf.values: not built; see ROADMAP.md"]
-fn loaderconf_values() {}
+fn loaderconf_values() {
+    use loader::Interpreted::{Bool, Invalid, Keyword, Number, Text};
+    let one = |name: &'static str, value: &'static str| {
+        let text = format!("{name} {value}\n");
+        let text: &'static str = Box::leak(text.into_boxed_str());
+        let v = loader::parse(text.as_bytes()).unwrap();
+        loader::interpret(&v[0])
+    };
+    for t in ["yes", "y", "true", "t", "on", "1"] {
+        assert_eq!(one("editor", t), Bool(true), "{t}");
+    }
+    for f in ["no", "n", "false", "f", "off", "0"] {
+        assert_eq!(one("beep", f), Bool(false), "{f}");
+    }
+    assert_eq!(one("auto-reboot", "maybe"), Invalid);
+    assert_eq!(one("timeout", "5"), Number(5));
+    assert_eq!(one("timeout", "menu-force"), Keyword("menu-force"));
+    assert_eq!(one("timeout", "soon"), Invalid);
+    assert_eq!(one("console-mode", "2"), Number(2));
+    assert_eq!(one("console-mode", "3"), Invalid);
+    assert_eq!(one("console-mode", "max"), Keyword("max"));
+    assert_eq!(one("secure-boot-enroll", "if-safe"), Keyword("if-safe"));
+    assert_eq!(one("secure-boot-enroll", "always"), Invalid);
+    assert_eq!(
+        one("secure-boot-enroll-action", "shutdown"),
+        Keyword("shutdown")
+    );
+    assert_eq!(
+        one("secure-boot-enroll-timeout-sec", "hidden"),
+        Keyword("hidden")
+    );
+    assert_eq!(one("secure-boot-enroll-timeout-sec", "15"), Number(15));
+    assert_eq!(one("reboot-on-error", "auto"), Keyword("auto"));
+    assert_eq!(one("log-level", "warning"), Keyword("warning"));
+    assert_eq!(one("log-level", "loud"), Invalid);
+    assert_eq!(one("default", "01234567-*"), Text("01234567-*"));
+    assert_eq!(one("whatever", "x"), Text("x"));
+    assert_eq!(
+        one("editor", "YES"),
+        Invalid,
+        "case is significant: the manual does not say otherwise"
+    );
+}

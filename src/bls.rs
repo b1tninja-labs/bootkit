@@ -48,6 +48,43 @@ pub struct ImageRef<'a> {
     pub value: &'a str,
 }
 
+/// Directory of Type #1 entry files, relative to `$BOOT`.
+pub const ENTRIES_DIR: &str = "/loader/entries/";
+/// The companion file naming the entries' format.
+pub const ENTRIES_SREL: &str = "/loader/entries.srel";
+/// The content of [`ENTRIES_SREL`] for Type #1 (followed by a newline, per the specification).
+pub const ENTRIES_SREL_CONTENT: &str = "type1";
+/// Directory of Type #2 entries (unified kernel images), relative to `$BOOT`.
+pub const TYPE2_DIR: &str = "/EFI/Linux/";
+/// GPT partition type of the EFI System Partition, as the specification prints it.
+pub const ESP_TYPE_GUID: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+/// GPT partition type of the extended boot loader (XBOOTLDR) partition, as printed.
+pub const XBOOTLDR_TYPE_GUID: &str = "bc13c2ff-59e6-4262-a352-b275fd6f7172";
+/// MBR partition type ID of the boot partition.
+pub const MBR_BOOT_TYPE: u8 = 0xEA;
+
+fn name_ok(name: &str, suffix: &str) -> bool {
+    !name.starts_with('.')
+        && name.len() <= 255
+        && name.ends_with(suffix)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'_' | b'.'))
+}
+
+/// True when `name` can be a Type #1 entry file: ends in `.conf`, does not start with `.`, only ASCII
+/// letters, digits, `+`, `-`, `_` and `.`, at most 255 bytes.
+#[must_use]
+pub fn is_entry_file_name(name: &str) -> bool {
+    name_ok(name, ".conf")
+}
+
+/// The same rules for a Type #2 entry file, which ends in `.efi`. The image is `vmlinuxkit`'s.
+#[must_use]
+pub fn is_type2_file_name(name: &str) -> bool {
+    name_ok(name, ".efi")
+}
+
 /// Keys the specification names for Type #1 entries.
 pub const KNOWN_KEYS: [&str; 15] = [
     "title",

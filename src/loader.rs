@@ -70,3 +70,73 @@ pub fn parse(data: &[u8]) -> Result<Vec<Option_<'_>>, LoaderError> {
     }
     Ok(out)
 }
+
+/// A value read according to the option's grammar in `loader.conf(5)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interpreted<'a> {
+    /// A boolean: `yes/y/true/t/on/1` or `no/n/false/f/off/0`.
+    Bool(bool),
+    /// A whole number (seconds, or a console mode number).
+    Number(u32),
+    /// One of the words the manual lists for that option.
+    Keyword(&'a str),
+    /// Free text kept as written (`default` globs, unknown options).
+    Text(&'a str),
+    /// A value the option's grammar does not allow.
+    Invalid,
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "yes" | "y" | "true" | "t" | "on" | "1" => Some(true),
+        "no" | "n" | "false" | "f" | "off" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+fn number_or_keyword<'a>(v: &'a str, words: &[&str]) -> Interpreted<'a> {
+    if let Ok(n) = v.parse::<u32>() {
+        Interpreted::Number(n)
+    } else if let Some(w) = words.iter().find(|w| **w == v) {
+        Interpreted::Keyword(&v[..w.len()])
+    } else {
+        Interpreted::Invalid
+    }
+}
+
+fn keyword<'a>(v: &'a str, words: &[&str]) -> Interpreted<'a> {
+    if words.contains(&v) {
+        Interpreted::Keyword(v)
+    } else {
+        Interpreted::Invalid
+    }
+}
+
+/// Read `opt.value` under the grammar the manual gives for `opt.name`; unknown options and
+/// `default` stay [`Interpreted::Text`]. Case is significant: the manual does not say otherwise.
+#[must_use]
+pub fn interpret<'a>(opt: &Option_<'a>) -> Interpreted<'a> {
+    let v = opt.value;
+    match opt.name {
+        "editor" | "auto-entries" | "auto-firmware" | "auto-reboot" | "auto-poweroff" | "beep" => {
+            parse_bool(v).map_or(Interpreted::Invalid, Interpreted::Bool)
+        }
+        "timeout" => number_or_keyword(v, &["menu-disabled", "menu-hidden", "menu-force"]),
+        "console-mode" => match v.parse::<u32>() {
+            Ok(n @ 0..=2) => Interpreted::Number(n),
+            Ok(_) => Interpreted::Invalid,
+            Err(_) => keyword(v, &["auto", "max", "keep"]),
+        },
+        "secure-boot-enroll" => keyword(v, &["if-safe", "manual", "off", "force"]),
+        "secure-boot-enroll-action" => keyword(v, &["reboot", "shutdown"]),
+        "secure-boot-enroll-timeout-sec" => number_or_keyword(v, &["hidden"]),
+        "reboot-on-error" => keyword(v, &["yes", "no", "auto"]),
+        "log-level" => keyword(
+            v,
+            &[
+                "emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
+            ],
+        ),
+        _ => Interpreted::Text(v),
+    }
+}
