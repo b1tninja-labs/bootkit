@@ -2,7 +2,7 @@
 
 `bootkit` is a Rust crate (edition 2024, MSRV 1.85): a read-only, sans-I/O examiner of boot artifacts. `PLAN.md` is the
 scope, `ROADMAP.md` the obligation matrix and open owner decisions, `docs/sources.md` the sources and what is
-unverified. Read `docs/layout.md` before adding modules. Linux kernel images and UKIs are `kimgkit`'s, not this crate's.
+unverified. Read `docs/layout.md` before adding modules. Linux kernel images and UKIs are `vmlinuxkit`'s, not this crate's.
 
 ## Commands
 

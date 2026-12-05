@@ -12,7 +12,7 @@ Status: early (version 0.1.0, `publish = false`). Built so far:
   digest (`mbr`).
 
 `ROADMAP.md` lists everything else (39 rows, most open) and `docs/sources.md` the sources.
-Linux kernel images and unified kernel images are `kimgkit`'s: an entry that names one is reported
+Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.
 
@@ -24,7 +24,7 @@ use bootkit::sbat;
 
 let entry = Entry::parse(b"title Example OS\nlinux /os/vmlinuz\ninitrd /os/initrd\n").unwrap();
 assert_eq!(entry.get("title"), Some("Example OS"));
-assert_eq!(entry.images()[0].kind, ImageKind::Linux); // named, not read: see `kimgkit`
+assert_eq!(entry.images()[0].kind, ImageKind::Linux); // named, not read: see `vmlinuxkit`
 
 let count = parse_boot_count("example-6.1+3-1.conf").unwrap();
 assert_eq!((count.tries_left, count.tries_done), (3, 1));

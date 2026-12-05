@@ -6,9 +6,9 @@ in this session through a fetch tool that **summarised** the page, so key names 
 (`ROADMAP.md` row `src.recheck`), not verified text. **Not found** means searched and absent. Nothing here quotes a
 specification, and no row in `ROADMAP.md` takes a layout, number or GUID from memory.
 
-Scope change 2026-12-05: Linux kernel images (UKI, EFI stub, bzImage, arm64 Image, uImage/FIT, vmlinux) are `kimgkit`'s.
+Scope change 2026-12-05: Linux kernel images (UKI, EFI stub, bzImage, arm64 Image, uImage/FIT, vmlinux) are `vmlinuxkit`'s.
 The UAPI-group UKI specification, the Linux x86 boot protocol and the kernel EFI stub document are sources that
-`kimgkit`'s session covers; they are listed once under "Owned by kimgkit" and not researched here.
+`vmlinuxkit`'s session covers; they are listed once under "Owned by vmlinuxkit" and not researched here.
 
 ## How the catalog was reached
 
@@ -73,12 +73,12 @@ caller-supplied digest; recognising which boot loader a region belongs to is heu
 | Windows boot manager internals (`bootmgr`, `winload`) | none | **Not found** beyond file names and PE subsystem 16 (`pekit` P11) |
 | Real-image facts from `efikit`, `fatkit` and `pekit` (Windows Server 2025 evaluation VHDX, build 26100.1742) | `win.paths`, `win.bcd.real` | `\EFI\Microsoft\Boot\BCD` is 20,480 bytes and begins `regf`; `bootmgfw.efi` equals `BOOTX64.EFI` (2,759,624 bytes, AMD64, subsystem 10); the directory is stored as the long name `Boot` and the file as 8.3 `BOOTX64.EFI`, so lookups are case-insensitive |
 
-### Owned by kimgkit (not researched here)
+### Owned by vmlinuxkit (not researched here)
 
 | Source | State |
 |---|---|
-| UAPI-group Unified Kernel Image specification (`uapi-group.org/specifications/specs/unified_kernel_image/`) | `kimgkit`'s session covers it. A boot entry that names a UKI is recorded by `bls.type1.names-image` and pointed at `kimgkit` |
-| Linux x86 boot protocol (`Documentation/arch/x86/boot.rst`), kernel EFI stub (`admin-guide/efi-stub.rst`), `ukify(1)` | `kimgkit` |
+| UAPI-group Unified Kernel Image specification (`uapi-group.org/specifications/specs/unified_kernel_image/`) | `vmlinuxkit`'s session covers it. A boot entry that names a UKI is recorded by `bls.type1.names-image` and pointed at `vmlinuxkit` |
+| Linux x86 boot protocol (`Documentation/arch/x86/boot.rst`), kernel EFI stub (`admin-guide/efi-stub.rst`), `ukify(1)` | `vmlinuxkit` |
 
 ## What the neighbours already record (do not redo)
 
@@ -91,7 +91,7 @@ caller-supplied digest; recognising which boot loader a region belongs to is heu
 | `sbkit` | scaffold only; PLAN recommends SBAT evaluation lives there | bootkit parses, `sbkit` judges (D1) |
 | `winhive` / `regfwire` | one-value hive reads in Python; redirect | a Rust hive reader with enumeration does not exist (D2) |
 | `iso9660` | volume descriptors; El Torito explicitly unread | catalog parse is new (D5) |
-| `kimgkit` | kernel images including UKI | pointers only |
+| `vmlinuxkit` | kernel images including UKI | pointers only |
 
 Cite what neighbours cite: UEFI 2.11 (`efikit`; `diskkit` cites 2.10, use 2.11 for new rows), MS-DTYP 2.3.4.2 for GUID byte
 order (`vhdkit` R7), PE Format and Authenticode (`pekit` P1 to P24), fatgen103 (`fatkit` S1 to S34).
@@ -104,7 +104,7 @@ Sizes are the fetch tool's estimates, not measurements.
 | # | Collection | Contents | Size | Rows blocked until it exists |
 |---|---|---|---|---|
 | C1 | **`uefi` served by MCP** (exists on disk) | restart the primarysource server so `uefi_*` tools expose UEFI 2.11 ch.3, 5, 13 | already 11 MB local | none blocked; rows cite the HTML path until then |
-| C2 | **UAPI group specifications** | Boot Loader Specification, Discoverable Partitions, and the UKI specification (for `kimgkit`) | 3 pages, about 14,000 words | `bls.*`, `bls.paths`, `bls.sort` (version-compare text) |
+| C2 | **UAPI group specifications** | Boot Loader Specification, Discoverable Partitions, and the UKI specification (for `vmlinuxkit`) | 3 pages, about 14,000 words | `bls.*`, `bls.paths`, `bls.sort` (version-compare text) |
 | C3 | **shim documentation** | `SBAT.md`; shim README and `MokManager`/`SbatLevel` notes if they carry layout | about 3,300 words plus a few pages | `sbat.*` |
 | C4 | **systemd boot documentation** | raw man XML of `systemd-boot`, `systemd-stub`, `loader.conf`, `bootctl`, `kernel-install`, and `BOOT_LOADER_INTERFACE.md` | about 30,000 words | `loaderconf.parse`, `loader.vars.names` |
 | C5 | **GRUB manual** | the manual from gnu.org, chapters 6, 15, 16 (module list excluded), 17, 19 | whole manual about 590,000 characters; the used chapters perhaps a fifth | `grub.*`, `sbat.grub` |
@@ -112,7 +112,7 @@ Sizes are the fetch tool's estimates, not measurements.
 | C7 | **Microsoft BCD documentation** | the Learn BCD pages and the archived WMI `bcd*elementtypes`, object-type and device-element pages | about 10 pages, 15,000 words | `win.bcd.elements`, `win.bcd.objects`, `win.bcd.devices`, `win.paths` |
 | C8 | **Registry hive format** | Suhanov's unofficial note and [MS-RRP] 3.1.5.27 (already cited by `winhive`) | small | `win.bcd.hive` |
 | C9 | **FAT and exFAT** | fatgen103 and the exFAT specification, in full (the exFAT read stopped at 100,000 characters) | about 160,000 characters (exFAT) | `vbr.fat.code`, `vbr.exfat.code` |
-| C10 | **Kernel documentation** (for `kimgkit`) | `boot.rst`, `efi-stub.rst` | about 7,000 words | none in bootkit |
+| C10 | **Kernel documentation** (for `vmlinuxkit`) | `boot.rst`, `efi-stub.rst` | about 7,000 words | none in bootkit |
 
 ## Not found
 

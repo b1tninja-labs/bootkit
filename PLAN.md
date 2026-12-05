@@ -14,7 +14,7 @@ source in M0 before it becomes a row:
 - Windows: the boot manager files, and the entries in a BCD store (a registry hive; the hive is read by `winhive` or its
   Rust successor, this crate interprets the boot objects and elements).
 - Linux and the Boot Loader Specification: boot entry files. A unified kernel image or kernel that an entry names is
-  recorded as named and pointed at `kimgkit`; the images themselves are not read here (see Boundaries).
+  recorded as named and pointed at `vmlinuxkit`; the images themselves are not read here (see Boundaries).
 - shim and SBAT: the SBAT metadata section of an image and the revocation data a bootloader carries.
 - GRUB and systemd-boot configuration, as text.
 
@@ -23,8 +23,8 @@ source in M0 before it becomes a row:
 - A PE image's headers, sections and Authenticode digest are `pekit`; UEFI variables and signature lists are `efikit`;
   a FAT or NTFS volume is `fatkit` or `ntfskit`; a partition table is `diskkit`. Whether Secure Boot would allow an
   image is `sbkit`. `bootkit` describes; it does not judge trust.
-- Linux kernel images are `kimgkit` (scope change 2026-12-05, owner): UKI, EFI stub, bzImage, arm64 Image, uImage/FIT,
-  vmlinux. The UAPI-group UKI specification is a source `kimgkit`'s session covers; bootkit does not research it again.
+- Linux kernel images are `vmlinuxkit` (scope change 2026-12-05, owner): UKI, EFI stub, bzImage, arm64 Image, uImage/FIT,
+  vmlinux. The UAPI-group UKI specification is a source `vmlinuxkit`'s session covers; bootkit does not research it again.
   Where a boot entry names a kernel or UKI, bootkit records that it does and nothing more.
 - It never boots, emulates or runs code. No disassembly claims beyond identification by documented byte patterns.
 

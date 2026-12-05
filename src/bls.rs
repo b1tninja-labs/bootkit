@@ -6,7 +6,7 @@
 //! line.
 //!
 //! An entry that names a kernel or a unified kernel image is **reported as naming one**; the
-//! image itself is not read here (that is `kimgkit`).
+//! image itself is not read here (that is `vmlinuxkit`).
 //!
 //! Policies this module adds (the specification does not state them): blank lines are skipped, a
 //! line with no space is a key with an empty value, only the space character separates key from
@@ -116,7 +116,7 @@ impl<'a> Entry<'a> {
     }
 
     /// The kernels, unified kernel images and EFI programs this entry names. Nothing is read
-    /// from them; a caller wanting a kernel or UKI examined hands it to `kimgkit`.
+    /// from them; a caller wanting a kernel or UKI examined hands it to `vmlinuxkit`.
     #[must_use]
     pub fn images(&self) -> Vec<ImageRef<'a>> {
         self.pairs
