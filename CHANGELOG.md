@@ -8,4 +8,7 @@
 - `sbat`: parser for `.sbat` section and `SbatLevel` text.
 - `mbr`: the 440-byte boot-code region of a master boot record, its extent, emptiness and a
   caller-supplied digest.
-- `ROADMAP.md` (39 rows, 8 built) and `docs/sources.md` (sources and what is unverified).
+- `loader`: systemd-boot `loader.conf` lines; `grub`: a text scan of `grub.cfg`; `sector`: first-sector facts.
+- `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
+- The library is `no_std` with `alloc`.
+- `ROADMAP.md` (43 rows, 14 built) and `docs/sources.md` (sources and what is unverified).

@@ -1,0 +1,407 @@
+//! `bootkit-cli <command> [--text] [--max-bytes N] <path>`
+//!
+//! Examines one boot artifact and prints the result: one line of JSON on stdout by default, or a
+//! human view with `--text`. It **only reads**: it opens the one file given, read-only, never
+//! boots, emulates, runs or installs anything, opens no other file and uses no network.
+//!
+//! Commands: `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
+//! (a Boot Loader Specification Type #1 entry; boot counting is read from the file name), `sbat`
+//! (`.sbat` or `SbatLevel` text), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
+//! `grub.cfg`), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
+//!
+//! Input is bounded: at most `--max-bytes` (default 1 MiB, at most 16 MiB) are read, and a larger
+//! file is a `limit` error; `sector` reads at most 4096 bytes. Output is bounded by the input: a
+//! JSON string expands at most sixfold (control characters as `\u00XX`).
+//!
+//! Exit codes: 0 success; 2 `invalid` input (and a caught panic, with a fixed message); 3 `limit`;
+//! 4 `io` or `usage`; 5 `unsupported`. Failures print `{"ok":false,"error":{"kind":...,"message":...}}`.
+
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::Read as _;
+use std::process::ExitCode;
+
+use bootkit::{bls, grub, loader, sbat, sector};
+
+const DEFAULT_MAX: u64 = 1 << 20;
+const HARD_MAX: u64 = 16 << 20;
+const SECTOR_READ: u64 = 4096;
+
+struct Failure {
+    kind: &'static str,
+    message: String,
+    code: u8,
+}
+
+fn fail(kind: &'static str, message: impl Into<String>, code: u8) -> Failure {
+    Failure {
+        kind,
+        message: message.into(),
+        code,
+    }
+}
+
+/// A JSON string with the escapes RFC 8259 requires.
+fn js(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", c as u32);
+            }
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn js_opt(s: Option<&str>) -> String {
+    s.map_or_else(|| "null".to_string(), js)
+}
+
+fn js_list<'a>(items: impl Iterator<Item = &'a str>) -> String {
+    let v: Vec<String> = items.map(js).collect();
+    format!("[{}]", v.join(","))
+}
+
+fn ascii_view(b: &[u8]) -> String {
+    b.iter()
+        .map(|&c| {
+            if (0x20..0x7F).contains(&c) {
+                c as char
+            } else {
+                '.'
+            }
+        })
+        .collect()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
+
+fn read_bounded(path: &str, limit: u64, error_when_larger: bool) -> Result<Vec<u8>, Failure> {
+    let meta = std::fs::metadata(path).map_err(|e| fail("io", e.to_string(), 4))?;
+    if !meta.is_file() {
+        return Err(fail("io", "not a regular file", 4));
+    }
+    let file = File::open(path).map_err(|e| fail("io", e.to_string(), 4))?;
+    let mut buf = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| fail("io", e.to_string(), 4))?;
+    if buf.len() as u64 > limit {
+        if error_when_larger {
+            return Err(fail("limit", format!("input larger than {limit} bytes"), 3));
+        }
+        buf.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    }
+    Ok(buf)
+}
+
+/// The result of a command: the JSON object body and the human view.
+struct Report {
+    json: String,
+    text: String,
+}
+
+fn cmd_sector(data: &[u8]) -> Result<Report, Failure> {
+    let f = sector::facts(data).ok_or_else(|| fail("invalid", "fewer than 512 bytes", 2))?;
+    let jump = format!("{:?}", f.jump);
+    let extent = f
+        .code_extent
+        .map_or_else(|| "null".to_string(), |(a, b)| format!("[{a},{b}]"));
+    let json = format!(
+        "{{\"kind\":\"sector\",\"signature_ok\":{},\"jump\":{},\"oem_name_ascii\":{},\"oem_name_hex\":{},\"ntfs_oem\":{},\"disk_signature_field_hex\":{},\"code_extent\":{}}}",
+        f.signature_ok,
+        js(&jump),
+        js(&ascii_view(&f.oem_name)),
+        js(&hex(&f.oem_name)),
+        f.ntfs_oem,
+        js(&hex(&f.disk_signature_field)),
+        extent
+    );
+    let text = format!(
+        "signature 0xAA55: {}\njump: {jump}\noem name (offset 3): {} ({})\nNTFS oem id: {}\nfield at 440: {}\nnon-zero code in first 440 bytes: {}\n",
+        if f.signature_ok { "yes" } else { "no" },
+        ascii_view(&f.oem_name),
+        hex(&f.oem_name),
+        if f.ntfs_oem { "yes" } else { "no" },
+        hex(&f.disk_signature_field),
+        f.code_extent.map_or_else(
+            || "none (all zero)".to_string(),
+            |(a, b)| format!("offsets {a}..={b}")
+        ),
+    );
+    Ok(Report { json, text })
+}
+
+fn cmd_entry(data: &[u8], path: &str) -> Result<Report, Failure> {
+    let e = bls::Entry::parse(data).map_err(|_| fail("invalid", "not valid UTF-8", 2))?;
+    let name = std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let count = bls::parse_boot_count(name);
+    let pairs: Vec<String> = e
+        .pairs()
+        .iter()
+        .map(|(k, v)| format!("{{\"key\":{},\"value\":{}}}", js(k), js(v)))
+        .collect();
+    let images: Vec<String> = e
+        .images()
+        .iter()
+        .map(|i| {
+            format!(
+                "{{\"kind\":{},\"value\":{}}}",
+                js(&format!("{:?}", i.kind)),
+                js(i.value)
+            )
+        })
+        .collect();
+    let unknown = js_list(e.unknown().map(|(k, _)| k));
+    let counting = count.map_or_else(
+        || "null".to_string(),
+        |c| {
+            format!(
+                "{{\"tries_left\":{},\"tries_done\":{},\"bad\":{}}}",
+                c.tries_left,
+                c.tries_done,
+                c.is_bad()
+            )
+        },
+    );
+    let json = format!(
+        "{{\"kind\":\"entry\",\"title\":{},\"version\":{},\"images\":[{}],\"boot_counting\":{counting},\"unknown_keys\":{unknown},\"pairs\":[{}]}}",
+        js_opt(e.get("title")),
+        js_opt(e.get("version")),
+        images.join(","),
+        pairs.join(",")
+    );
+    let mut text = String::new();
+    let _ = writeln!(text, "title: {}", e.get("title").unwrap_or("(none)"));
+    let _ = writeln!(text, "version: {}", e.get("version").unwrap_or("(none)"));
+    for i in e.images() {
+        let _ = writeln!(
+            text,
+            "names {:?}: {} (not read; see vmlinuxkit)",
+            i.kind, i.value
+        );
+    }
+    if let Some(c) = count {
+        let _ = writeln!(
+            text,
+            "boot counting: {} left, {} done{}",
+            c.tries_left,
+            c.tries_done,
+            if c.is_bad() { " (bad)" } else { "" }
+        );
+    }
+    for (k, v) in e.pairs() {
+        let _ = writeln!(text, "  {k} = {v}");
+    }
+    Ok(Report { json, text })
+}
+
+fn cmd_sbat(data: &[u8]) -> Result<Report, Failure> {
+    let v = sbat::parse(data).map_err(|e| fail("invalid", format!("{e:?}"), 2))?;
+    let items: Vec<String> = v
+        .iter()
+        .map(|e| {
+            format!(
+                "{{\"component\":{},\"generation\":{},\"vendor_name\":{},\"package_name\":{},\"version\":{},\"url\":{}}}",
+                js(e.component),
+                e.generation,
+                js_opt(e.vendor_name),
+                js_opt(e.package_name),
+                js_opt(e.version),
+                js_opt(e.url)
+            )
+        })
+        .collect();
+    let mut text = String::new();
+    for e in &v {
+        let _ = writeln!(text, "{} generation {}", e.component, e.generation);
+    }
+    Ok(Report {
+        json: format!("{{\"kind\":\"sbat\",\"entries\":[{}]}}", items.join(",")),
+        text,
+    })
+}
+
+fn cmd_loader(data: &[u8]) -> Result<Report, Failure> {
+    let v = loader::parse(data).map_err(|_| fail("invalid", "not valid UTF-8", 2))?;
+    let items: Vec<String> = v
+        .iter()
+        .map(|o| {
+            format!(
+                "{{\"name\":{},\"value\":{},\"known\":{}}}",
+                js(o.name),
+                js(o.value),
+                o.known
+            )
+        })
+        .collect();
+    let mut text = String::new();
+    for o in &v {
+        let _ = writeln!(
+            text,
+            "{} = {}{}",
+            o.name,
+            o.value,
+            if o.known { "" } else { "  (unknown option)" }
+        );
+    }
+    Ok(Report {
+        json: format!("{{\"kind\":\"loader\",\"options\":[{}]}}", items.join(",")),
+        text,
+    })
+}
+
+fn cmd_grub(data: &[u8]) -> Result<Report, Failure> {
+    let c = grub::scan(data).map_err(|_| fail("invalid", "not valid UTF-8", 2))?;
+    let entries: Vec<String> = c
+        .entries
+        .iter()
+        .map(|e| {
+            let cmds: Vec<String> = e
+                .commands
+                .iter()
+                .map(|x| format!("{{\"name\":{},\"args\":{}}}", js(&x.name), js_list(x.args.iter().map(String::as_str))))
+                .collect();
+            format!(
+                "{{\"kind\":{},\"title\":{},\"id\":{},\"classes\":{},\"submenu_depth\":{},\"commands\":[{}]}}",
+                js(&format!("{:?}", e.kind)),
+                js(&e.title),
+                js_opt(e.id.as_deref()),
+                js_list(e.classes.iter().map(String::as_str)),
+                e.submenu_depth,
+                cmds.join(",")
+            )
+        })
+        .collect();
+    let sets: Vec<String> = c
+        .settings
+        .iter()
+        .map(|s| format!("{{\"name\":{},\"value\":{}}}", js(&s.name), js(&s.value)))
+        .collect();
+    let mut text = String::new();
+    for s in &c.settings {
+        let _ = writeln!(text, "set {}={}", s.name, s.value);
+    }
+    for e in &c.entries {
+        let _ = writeln!(
+            text,
+            "{}{:?} {:?}",
+            "  ".repeat(e.submenu_depth),
+            e.kind,
+            e.title
+        );
+        for x in &e.commands {
+            let _ = writeln!(
+                text,
+                "{}    {} {}",
+                "  ".repeat(e.submenu_depth),
+                x.name,
+                x.args.join(" ")
+            );
+        }
+    }
+    Ok(Report {
+        json: format!(
+            "{{\"kind\":\"grub\",\"text_scan_only\":true,\"settings\":[{}],\"entries\":[{}]}}",
+            sets.join(","),
+            entries.join(",")
+        ),
+        text,
+    })
+}
+
+fn run(args: &[String]) -> Result<(Report, bool), Failure> {
+    let mut text_mode = false;
+    let mut max = DEFAULT_MAX;
+    let mut positional = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--text" => text_mode = true,
+            "--max-bytes" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| fail("usage", "--max-bytes needs a value", 4))?;
+                max = v
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| (1..=HARD_MAX).contains(n))
+                    .ok_or_else(|| {
+                        fail("usage", format!("--max-bytes must be 1..={HARD_MAX}"), 4)
+                    })?;
+            }
+            s if s.starts_with("--") => {
+                return Err(fail("usage", format!("unknown option {s}"), 4));
+            }
+            _ => positional.push(a.as_str()),
+        }
+    }
+    let [command, path] = positional[..] else {
+        return Err(fail(
+            "usage",
+            "usage: bootkit-cli <sector|entry|sbat|loader|grub|bcd> [--text] [--max-bytes N] <path>",
+            4,
+        ));
+    };
+    let report = match command {
+        "sector" => cmd_sector(&read_bounded(path, max.min(SECTOR_READ), false)?)?,
+        "entry" => cmd_entry(&read_bounded(path, max, true)?, path)?,
+        "sbat" => cmd_sbat(&read_bounded(path, max, true)?)?,
+        "loader" => cmd_loader(&read_bounded(path, max, true)?)?,
+        "grub" => cmd_grub(&read_bounded(path, max, true)?)?,
+        "bcd" => {
+            return Err(fail(
+                "unsupported",
+                "BCD stores are not implemented: there is no registry-hive reader yet (ROADMAP.md, D2)",
+                5,
+            ));
+        }
+        other => return Err(fail("usage", format!("unknown command {other}"), 4)),
+    };
+    Ok((report, text_mode))
+}
+
+fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|_| {}));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = std::panic::catch_unwind(|| run(&args)).unwrap_or_else(|_| {
+        Err(fail(
+            "invalid",
+            "internal error while examining the input",
+            2,
+        ))
+    });
+    match result {
+        Ok((report, text_mode)) => {
+            if text_mode {
+                print!("{}", report.text);
+            } else {
+                // `json` is an object body that starts with `{"kind"`; add the ok flag.
+                println!("{{\"ok\":true,{}", &report.json[1..]);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(f) => {
+            println!(
+                "{{\"ok\":false,\"error\":{{\"kind\":{},\"message\":{}}}}}",
+                js(f.kind),
+                js(&f.message)
+            );
+            ExitCode::from(f.code)
+        }
+    }
+}

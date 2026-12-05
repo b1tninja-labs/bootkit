@@ -1,0 +1,24 @@
+[package]
+name = "bootkit-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Command-line front end of bootkit: examines one boot artifact (boot sector, boot entry, SBAT text, loader.conf, grub.cfg) and prints JSON or a human view. Examines only; never boots, runs or installs anything."
+license = "Apache-2.0"
+# Same rule as the library: publishing is the owner's decision.
+publish = false
+
+[[bin]]
+name = "bootkit-cli"
+path = "src/main.rs"
+
+[dependencies]
+bootkit = { path = ".." }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

@@ -8,10 +8,10 @@ unverified. Read `docs/layout.md` before adding modules. Linux kernel images and
 
 Run these from this directory; all four must pass before a change is done.
 
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
-    cargo doc --no-deps
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    cargo doc --workspace --no-deps
 
 ## Invariants
 
@@ -32,3 +32,7 @@ Run these from this directory; all four must pass before a change is done.
 - PE sections come through `pekit`, partition records through `diskkit`, BPBs through `fatkit` and `ntfskit`, UEFI
   variables through `efikit`; do not re-parse them here.
 - Do not create a GitHub repository, push or change visibility without the owner's word in chat.
+- The library is `no_std` with `alloc` (`tests/hostile.rs::hostile_noio` greps `src/` for `std::` and I/O names);
+  everything that touches a file lives in `bootkit-cli`, a separate std-only crate with no dependency and
+  hand-rolled argument parsing. `bootkit-cli` reads one bounded file, read-only; keep it that way.
+- `publish = false` stays on both crates. Do not run `cargo publish`, not even a dry run.

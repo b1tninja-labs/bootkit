@@ -34,13 +34,25 @@ assert_eq!(sbat[1].component, "grub");
 assert_eq!(sbat[1].generation, 2);
 ```
 
+## Command line
+
+```text
+bootkit-cli <sector|entry|sbat|loader|grub|bcd> [--text] [--max-bytes N] <path>
+```
+
+It reads the one file you name, read-only, and prints one line of JSON (or a human view with
+`--text`). It examines only: it never boots, emulates, runs or installs anything, opens no other
+file and uses no network. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
+4096 bytes). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
+2 invalid input, 3 over the limit, 4 io or usage, 5 unsupported.
+
 ## Develop
 
 ```text
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo doc --no-deps
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo doc --workspace --no-deps
 ```
 
 Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.

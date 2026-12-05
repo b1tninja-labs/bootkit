@@ -1,8 +1,14 @@
 #![doc = include_str!("../README.md")]
+#![no_std]
+
+extern crate alloc;
 
 pub mod bls;
+pub mod grub;
+pub mod loader;
 pub mod mbr;
 pub mod sbat;
+pub mod sector;
 
 /// The name of this crate, as Cargo knows it.
 #[must_use]

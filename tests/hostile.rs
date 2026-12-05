@@ -1,8 +1,36 @@
 //! Stubs for ROADMAP.md rows. Each stays `#[ignore]` with its row id until the row is built; never delete one.
 
 #[test]
-#[ignore = "boot.hostile.noio: not built; see ROADMAP.md"]
-fn hostile_noio() {}
+fn hostile_noio() {
+    // The library is `no_std`; its sources must not name std, I/O, clocks, randomness or unsafe.
+    let forbidden = [
+        "std::",
+        "File",
+        "TcpStream",
+        "process::",
+        "SystemTime",
+        "Instant",
+        "unsafe",
+        "rand",
+    ];
+    for dir in ["src"] {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                for word in forbidden {
+                    assert!(
+                        !line.contains(word),
+                        "{}: `{word}` in `{line}`",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+    let lib = std::fs::read_to_string("src/lib.rs").unwrap();
+    assert!(lib.contains("#![no_std]"));
+}
 
 #[test]
 fn hostile_truncate() {

@@ -1,6 +1,7 @@
 //! Built rows have tests; the others are stubs that stay `#[ignore]` with their row id until built, never deleted.
 
 use bootkit::bls::{BlsError, Entry, ImageKind, parse_boot_count};
+use bootkit::loader;
 
 #[test]
 fn bls_type1_parse() {
@@ -83,9 +84,34 @@ fn bls_sort() {}
 fn bls_type2() {}
 
 #[test]
-#[ignore = "loaderconf.parse: not built; see ROADMAP.md"]
-fn loaderconf_parse() {}
+fn loaderconf_parse() {
+    let text = b"# comment
+
+default  auto-*
+timeout	5
+console-mode max
+bogus x y
+beep
+";
+    let v = loader::parse(text).unwrap();
+    let got: Vec<_> = v.iter().map(|o| (o.name, o.value, o.known)).collect();
+    assert_eq!(
+        got,
+        [
+            ("default", "auto-*", true),
+            ("timeout", "5", true),
+            ("console-mode", "max", true),
+            ("bogus", "x y", false),
+            ("beep", "", true),
+        ]
+    );
+    assert_eq!(loader::parse(&[0xC3]), Err(loader::LoaderError::NotUtf8));
+}
 
 #[test]
 #[ignore = "loader.vars.names: not built; see ROADMAP.md"]
 fn loader_vars_names() {}
+
+#[test]
+#[ignore = "loaderconf.values: not built; see ROADMAP.md"]
+fn loaderconf_values() {}

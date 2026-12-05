@@ -10,6 +10,7 @@
 //! decimal `u32`; blank lines are skipped; trailing NUL bytes (section padding) are ignored;
 //! everything after the fifth comma stays in the URL field.
 
+use alloc::vec::Vec;
 /// Why SBAT text was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SbatError {
@@ -47,7 +48,7 @@ pub struct Entry<'a> {
 /// See [`SbatError`].
 pub fn parse(data: &[u8]) -> Result<Vec<Entry<'_>>, SbatError> {
     let end = data.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-    let text = std::str::from_utf8(&data[..end]).map_err(|_| SbatError::NotAscii)?;
+    let text = core::str::from_utf8(&data[..end]).map_err(|_| SbatError::NotAscii)?;
     if !text.is_ascii() {
         return Err(SbatError::NotAscii);
     }

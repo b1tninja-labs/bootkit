@@ -12,6 +12,7 @@
 //! line with no space is a key with an empty value, only the space character separates key from
 //! value, and a trailing carriage return stays in the value.
 
+use alloc::vec::Vec;
 /// Why an entry file was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlsError {
@@ -73,7 +74,7 @@ impl<'a> Entry<'a> {
     ///
     /// [`BlsError::NotUtf8`] when `data` is not UTF-8.
     pub fn parse(data: &'a [u8]) -> Result<Self, BlsError> {
-        let text = std::str::from_utf8(data).map_err(|_| BlsError::NotUtf8)?;
+        let text = core::str::from_utf8(data).map_err(|_| BlsError::NotUtf8)?;
         let mut pairs = Vec::new();
         for line in text.split('\n') {
             if line.is_empty() || line.starts_with('#') {

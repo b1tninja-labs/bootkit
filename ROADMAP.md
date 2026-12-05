@@ -9,7 +9,7 @@ Status:
 - `[open]` not built; every named test is an `#[ignore]` stub under `tests/` whose reason names the row id, never
   deleted, filled in when the row is built.
 - `[ok]` the named tests exist, passed, and each was shown to fail when the behaviour it checks was broken once.
-  Rows built on 2026-12-05 (the MVP slice, see `README.md`): `bls.type1.parse`, `bls.type1.names-image`, `bls.counting`, `sbat.csv`, `mbr.code.region`, `mbr.code.empty`, `mbr.code.digest`, `boot.hostile.truncate`. `boot.hostile.noio` and `boot.hostile.alloc` remain open.
+  Rows built on 2026-12-05 (the MVP slice and its command line, see `README.md`): `bls.type1.parse`, `bls.type1.names-image`, `bls.counting`, `sbat.csv`, `loaderconf.parse`, `grub.cfg.entries`, `mbr.code.region`, `mbr.code.empty`, `mbr.code.digest`, `sector.facts`, `cli.commands`, `cli.bounds`, `boot.hostile.truncate`, `boot.hostile.noio`. `boot.hostile.alloc` remains open.
 
 Scope change 2026-12-05 (owner): Linux kernel images, including unified kernel images, belong to `vmlinuxkit`. A boot entry
 that names one is recorded as naming it; there are no UKI or kernel rows here.
@@ -23,9 +23,9 @@ memory.
 | Milestone | Ends with | Rows |
 |---|---|---|
 | M0 | Sources found and listed; this matrix; web sources re-read raw | `src.recheck` |
-| M1 | Text-only rows: boot entries, SBAT text, MBR code region, Windows file names, hostile baseline | `bls.type1.*`, `bls.paths`, `bls.counting`, `sbat.csv`, `mbr.code.region`, `mbr.code.empty`, `mbr.code.digest`, `win.paths`, `boot.hostile.*` |
+| M1 | Text-only rows and the command line: boot entries, SBAT text, MBR code region, Windows file names, hostile baseline | `bls.type1.*`, `bls.paths`, `bls.counting`, `sbat.csv`, `mbr.code.region`, `mbr.code.empty`, `mbr.code.digest`, `win.paths`, `boot.hostile.*` |
 | M2 | Rows that lean on a neighbour's accessor | `bls.sort`, `bls.type2`, `loaderconf.parse`, `sbat.section`, `vbr.fat.code`, `vbr.ntfs.code`, `win.bootmgr.identify` |
-| M3 | El Torito; boot-loader variable names; SbatLevel | `eltorito.*`, `loader.vars.names`, `sbat.level` |
+| M3 | El Torito; boot-loader variable names; SbatLevel | `eltorito.*`, `loaderconf.values`, `loader.vars.names`, `sbat.level` |
 | M4 | GRUB text; BCD hive and elements | `grub.cfg.*`, `sbat.grub`, `win.bcd.hive`, `win.bcd.objects`, `win.bcd.elements` |
 | M5 | Rows blocked on owner input or a missing source | `mbr.code.known`, `mbr.hybrid`, `vbr.exfat.code`, `grub.env`, `win.bcd.devices`, `win.bcd.real` |
 
@@ -53,14 +53,14 @@ memory.
 | [ok] | `bls.counting`: boot counting in a file name: `+tries-left` or `+tries-left-tries-done` before the `.conf` or `.efi` suffix; parse and render, never rename (M1) | Boot Loader Specification, Boot Counting (web-read) | `tests/bls.rs::bls_counting` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [open] | `bls.sort`: the sort order: sort-key, machine-id, version descending (version comparison as the specification defines it), then file name; **the version-compare algorithm must be read verbatim before this is built** (M2) | Boot Loader Specification, Sorting (web-read) | `tests/bls.rs::bls_sort` (stub) |
 | [open] | `bls.type2`: a Type #2 entry is a file under `/EFI/Linux/*.efi`; this crate lists its name and boot-counting suffix and points at `vmlinuxkit` for the image (M2) | Boot Loader Specification 4.4; scope change 2026-12-05 | `tests/bls.rs::bls_type2` (stub) |
-| [open] | `loaderconf.parse`: `loader.conf` keys: default, timeout, console-mode, editor, auto-entries, auto-firmware, auto-reboot, auto-poweroff, beep, secure-boot-enroll, secure-boot-enroll-action, secure-boot-enroll-timeout-sec, reboot-on-error, log-level; value grammars read per key (M2) | systemd `loader.conf(5)` (web-read, raw man XML) | `tests/bls.rs::loaderconf_parse` (stub) |
+| [ok] | `loaderconf.parse`: `loader.conf` lines (UTF-8, empty and `#` lines ignored, option name, whitespace, value as written) with the 14 option names the manual lists flagged known; **value grammars are not interpreted** (`loaderconf.values`) (M2) | systemd `loader.conf(5)` (raw man XML, read 2026-12-05) | `tests/bls.rs::loaderconf_parse` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [open] | `loader.vars.names`: names of the boot-loader interface variables under GUID 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f (LoaderEntryDefault, LoaderEntrySelected, LoaderInfo, ...) so a caller holding `efikit` variables can label them; the values are `efikit`'s (M3) | systemd BOOT_LOADER_INTERFACE.md, `systemd-boot(7)`, `systemd-stub(7)` (web-read) | `tests/bls.rs::loader_vars_names` (stub) |
 | [ok] | `sbat.csv`: parse the text of an `.sbat` section or an SbatLevel payload: first line `sbat,1,SBAT Version,sbat,1,<URL>`, then component_name, component_generation, then optional vendor_name, vendor_package_name, vendor_version, vendor_url; generations are decimal; unknown extra columns kept (M1) | shim `SBAT.md` (web-read; the file is at the repository root, not `docs/sbat.md`) | `tests/sbat.rs::sbat_csv` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [open] | `sbat.section`: locate the `.sbat` section of a PE image through `pekit`'s section table and hand its raw range to `sbat.csv`; **needs a section-by-name helper that `pekit` lacks** (D2) (M2) | shim `SBAT.md` "How to add .sbat sections"; `pekit` rows `sect.table`, `sect.raw-bounds` | `tests/sbat.rs::sbat_section` (stub) |
 | [open] | `sbat.level`: the SbatLevel and its policy payload (previous/latest/automatic): parsed and described; comparing a component generation against a level is `sbkit`'s, which judges (M3) | shim `SBAT.md` "UEFI SBAT Variable content"; `sbkit` PLAN; owner decision D1 | `tests/sbat.rs::sbat_level` (stub) |
 | [open] | `sbat.grub`: GRUB's own SBAT metadata and the shim-lock interaction are described only as GRUB documents them (M4) | GRUB manual 19.4, 19.5 (web-read, first 100,000 of about 590,000 characters) | `tests/sbat.rs::sbat_grub` (stub) |
 | [open] | `grub.cfg.lex`: tokenise `grub.cfg` as text: words, quoting, comments, `{ }` blocks; **blocked: the GRUB manual has no formal grammar** (prose in chapters 6 and 17), so the grammar is a decision (D4) and not a row until the manual's sections are read in full (M4) | GRUB manual 6, 17 (web-read, partial) | `tests/grub.rs::grub_cfg_lex` (stub) |
-| [open] | `grub.cfg.entries`: `menuentry` and `submenu` blocks, `set default`, `set timeout`, and the commands `linux`, `initrd`, `chainloader`, `search`, `configfile` named as written; nothing is evaluated or run (M4) | GRUB manual 6.4, 15.1, 17 | `tests/grub.rs::grub_cfg_entries` (stub) |
+| [ok] | `grub.cfg.entries`: a **text scan** of `menuentry` and `submenu` blocks (title, `--id`, `--class`, nesting depth, the commands inside as words with the three GRUB quoting forms removed) and top-level `set name=value` lines; nothing is evaluated, expanded or run, and quotes do not span lines (M4) | GRUB manual 17.1.1, 17.1.2 and the quoting section (raw, read 2026-12-05) | `tests/grub.rs::grub_cfg_entries` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [open] | `grub.env`: the `grubenv` block (saved_entry, next_entry) as GRUB documents it; **block layout not located in any source read** (M5) | GRUB manual 15.3 (web-read, not reached) | `tests/grub.rs::grub_env` (stub) |
 | [open] | `win.paths`: the Windows boot file names on an ESP: `\EFI\Microsoft\Boot\bootmgfw.efi`, `\EFI\Microsoft\Boot\BCD`, `winload.efi`, `memtest.efi`; lookups case-insensitive (the real image stores `Boot` as a long name and `BOOTX64.EFI` as 8.3); constants are Microsoft facts `efikit` declined to hold (M1) | Microsoft Learn "BCD system store settings for UEFI" (web-read); `efikit`/`pekit` real-image checks | `tests/win.rs::win_paths` (stub) |
 | [open] | `win.bootmgr.identify`: a PE image is described as a Windows boot application: subsystem 16 (`pekit` P11), machine, and the `bootmgfw.efi` against `BOOTX64.EFI` identity left to a caller-supplied hash; trust is `sbkit` (M2) | `pekit` `efi.real-image`, P11; PE Format (Learn) | `tests/win.rs::win_bootmgr_identify` (stub) |
@@ -69,9 +69,14 @@ memory.
 | [open] | `win.bcd.elements`: element identifiers (for example OSDevice 0x21000001, SystemRoot 0x22000002, NxPolicy 0x25000020 as the archived WMI page prints them) and their format classes; **blocked on importing the archived `bcd*elementtypes` pages**, of which only `bcdosloaderelementtypes` was read (M4) | archived WMI BCD provider pages (Learn, previous-versions); `bcdedit /set` page | `tests/win.rs::win_bcd_elements` (stub) |
 | [open] | `win.bcd.devices`: device elements (partition, ramdisk, boot device) decoded; **no source read states the binary layout** (`bcddeviceelement` page not fetched) (M5) | archived WMI `bcddeviceelement` (not fetched) | `tests/win.rs::win_bcd_devices` (stub) |
 | [open] | `win.bcd.real`: a real BCD from a Windows ESP opens and its default loader is reported; **blocked on a supplied store** (the 20,480-byte store on the Windows Server 2025 evaluation VHDX is the obvious candidate) (M5) | owner-supplied image | `tests/win.rs::win_bcd_real` (stub) |
-| [open] | `boot.hostile.noio`: `tests/lint.rs` greps `src/` for file, network, clock and randomness APIs and for `unsafe`; the crate is sans-I/O and never boots, emulates or runs anything (M1) | `AGENTS.md` invariants | `tests/hostile.rs::hostile_noio` (stub) |
+| [ok] | `boot.hostile.noio`: `tests/lint.rs` greps `src/` for file, network, clock and randomness APIs and for `unsafe`; the crate is sans-I/O and never boots, emulates or runs anything (M1) | `AGENTS.md` invariants | `tests/hostile.rs::hostile_noio` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [ok] | `boot.hostile.truncate`: every parser given every prefix of a valid input returns an error or a shorter reading, never a panic (M1) | hostile-input stance, `PLAN.md` | `tests/hostile.rs::hostile_truncate` (each shown to fail under a one-line mutation, 2026-12-05) |
 | [open] | `boot.hostile.alloc`: no count, length or offset read from input sizes an allocation or a loop before it is checked against the input length and a cap (M1) | hostile-input stance, `PLAN.md` | `tests/hostile.rs::hostile_alloc` (stub) |
+| [open] | `loaderconf.values`: value grammars per option (booleans yes/y/true/t/on/1 and no/n/false/f/off/0, `timeout` words, `console-mode` values, `default` globs) as `loader.conf(5)` states them (M3) | systemd `loader.conf(5)` (raw, read 2026-12-05) | `tests/bls.rs::loaderconf_values` (stub) |
+| [ok] | `sector.facts`: for a sector of 512 bytes or more, the signature at 510, the FAT jump form at 0 (`EB ?? 90`, `E9 ?? ??`), the eight bytes at 3 and whether they are `NTFS` and four spaces, the four bytes at 440, and the extent of non-zero code in the first 440 bytes; no BPB field, no record, no interpretation of the code (M1) | UEFI 2.11 5.2.1 Table 5.1; fatgen103 v1.03 (`BS_jmpBoot`, `BS_OEMName`; text extract); `ntfskit` `ntfs.boot.bpb` (secondary) | `tests/sector.rs::sector_facts` (each shown to fail under a one-line mutation, 2026-12-05) |
+| [ok] | `cli.commands`: `bootkit-cli sector\|entry\|sbat\|loader\|grub <path>` prints one JSON line (`--text` for a human view); read-only, one file, no network; std-only separate crate, hand-rolled argument parsing, no dependency (M1) | `README.md` "Command line"; libraries rows `sector.facts`, `bls.*`, `sbat.csv`, `loaderconf.parse`, `grub.cfg.entries` | `bootkit-cli/tests/cli.rs::entry_json_and_boot_counting_from_the_file_name`, `sector_sbat_loader_grub` (each shown to fail under a one-line mutation, 2026-12-05) |
+| [ok] | `cli.bounds`: at most `--max-bytes` (default 1 MiB, at most 16 MiB) read, `limit` exit 3 beyond it, `sector` reads at most 4096 bytes, a directory or missing file is `io`, output at most six times the input, a panic is reported as `invalid`; random and unbalanced input never crashes (M1) | hostile-input stance, `PLAN.md` | `bootkit-cli/tests/cli.rs::limits_usage_and_special_files`, `sector_reads_only_the_first_4096_bytes`, `hostile_input_never_crashes_and_output_is_bounded` (each shown to fail under a one-line mutation, 2026-12-05) |
+| [open] | `cli.bcd`: `bootkit-cli bcd <path>` lists the entries of a BCD store; today it answers `unsupported` with exit 5; **blocked on a hive reader** (D2) and on `win.bcd.*` (M4) | `win.bcd.hive`, `win.bcd.objects`, `win.bcd.elements` | `bootkit-cli/tests/bcd.rs::bcd_lists_entries` (stub); `bcd_is_reported_unsupported` passes today |
 
 ## Owner decisions
 
@@ -94,3 +99,21 @@ memory.
   stay unbuilt.
 - **D7, real images.** A real BCD, a real MBR and FAT/NTFS VBRs, a BIOS-bootable ISO and a Linux ESP with entries
   (supplied or taken from the Windows Server 2025 evaluation image already used by `efikit` and `pekit`).
+
+## Command line (`bootkit-cli`)
+
+Plan: a separate std-only crate in this workspace, no dependency, hand-rolled arguments, read-only, one file per
+run, one line of JSON on stdout (or `--text`), exit codes 0, 2 invalid, 3 limit, 4 io or usage, 5 unsupported. The
+library is `no_std` with `alloc` and does the examining; the binary only reads one bounded file and prints.
+
+| Command | Examines | State |
+|---|---|---|
+| `sector` | first sector: signature, jump form, OEM bytes, NTFS marker, boot-code extent | built (`sector.facts`) |
+| `entry` | Boot Loader Specification Type #1 entry and the boot counting in its file name; names kernels and UKIs, never reads them | built |
+| `sbat` | `.sbat` or `SbatLevel` text | built |
+| `loader` | systemd-boot `loader.conf` lines | built, values uninterpreted (`loaderconf.values`) |
+| `grub` | `grub.cfg` text scan | built, partial by design (D4) |
+| `bcd` | BCD store entries | not built: answers `unsupported`; blocked on D2 |
+
+Left: reading a PE image's `.sbat` section (`sbat.section`, needs D2's `pekit` helper), El Torito catalogs
+(`eltorito.*`), an ISO or disk image as input rather than one extracted file, and the BCD command.

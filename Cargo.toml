@@ -16,3 +16,6 @@ missing_docs = "warn"
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+
+[workspace]
+members = ["bootkit-cli"]
