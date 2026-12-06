@@ -1,7 +1,7 @@
 //! Built rows have tests; the others are stubs that stay `#[ignore]` with their row id until built, never deleted.
 //! Vectors are built by hand from the figures of the El Torito specification (docs/sources.md), not captured.
 
-use bootkit::eltorito::{self, ElToritoError, Entry};
+use bootkit::eltorito::{self, ElToritoError, End, Entry};
 
 fn boot_record(catalog: u32) -> Vec<u8> {
     let mut d = vec![0u8; 2048];
@@ -84,11 +84,10 @@ fn eltorito_validation() {
 
 #[test]
 fn eltorito_entry() {
-    let mut cat = Vec::new();
-    cat.extend_from_slice(&validation(0));
+    let mut cat = validation(0).to_vec();
     cat.extend_from_slice(&boot_entry(0x88, 0x04, 0, 4, 27));
-    cat.extend_from_slice(&boot_entry(0x00, 0x02, 0x07C0, 2880, 99));
     let c = eltorito::parse_catalog(&cat).unwrap();
+    assert_eq!(c.entries.len(), 1);
     let Entry::Boot(b) = c.entries[0] else {
         panic!("boot entry expected")
     };
@@ -104,8 +103,13 @@ fn eltorito_entry() {
     );
     assert_eq!(b.system_type, 0xEF);
     assert!(!b.is_section_entry && b.selection_criteria_type.is_none() && !b.continuation);
-    let Entry::Boot(n) = c.entries[1] else {
-        panic!("boot entry expected")
+    assert_eq!(c.end, End::EndOfData);
+
+    // a not-bootable default entry, a segment, and the reserved high nibble of the media byte
+    let mut cat2 = validation(0).to_vec();
+    cat2.extend_from_slice(&boot_entry(0x00, 0xF2, 0x07C0, 2880, 99));
+    let Entry::Boot(n) = eltorito::parse_catalog(&cat2).unwrap().entries[0] else {
+        panic!()
     };
     assert_eq!(
         (
@@ -117,48 +121,49 @@ fn eltorito_entry() {
         ),
         (0, 2, 0x07C0, 2880, 99)
     );
-    // reserved high nibble of the media byte is ignored, bit 5 is the continuation flag
-    let mut cat2 = validation(0).to_vec();
-    cat2.extend_from_slice(&boot_entry(0x88, 0xF1, 1, 1, 1));
-    let Entry::Boot(m) = eltorito::parse_catalog(&cat2).unwrap().entries[0] else {
-        panic!()
-    };
-    assert_eq!(m.media_type, 1);
+    assert!(n.continuation, "0xF2 has bit 5 set");
 }
+
 #[test]
-fn eltorito_entry_continuation_bit() {
+fn eltorito_stops_where_the_structure_ends() {
     let mut cat = validation(0).to_vec();
-    cat.extend_from_slice(&boot_entry(0x88, 0x21, 1, 1, 1));
-    let Entry::Boot(m) = eltorito::parse_catalog(&cat).unwrap().entries[0] else {
-        panic!()
-    };
-    assert!(m.continuation);
-    assert_eq!(m.media_type, 1);
+    cat.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    cat.extend_from_slice(&[0xEB; 32]); // unrelated data right after the default entry
+    let c = eltorito::parse_catalog(&cat).unwrap();
+    assert_eq!(c.entries.len(), 1);
+    assert_eq!(c.end, End::Unexpected(0xEB));
+    let mut zero = validation(0).to_vec();
+    zero.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    zero.extend_from_slice(&[0u8; 32]);
+    zero.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    let c = eltorito::parse_catalog(&zero).unwrap();
+    assert_eq!((c.entries.len(), c.end), (1, End::ZeroRecord));
 }
 
 #[test]
 fn eltorito_section() {
     let mut header = [0u8; 32];
     header[0] = 0x91;
-    header[1] = 0;
     header[2] = 2;
     header[4..8].copy_from_slice(b"LANG");
-    let mut ext = [0u8; 32];
-    ext[0] = 0x44;
-    ext[1] = 0x20;
+    let mut ext_more = [0u8; 32];
+    ext_more[0] = 0x44;
+    ext_more[1] = 0x20;
+    let mut ext_last = [0u8; 32];
+    ext_last[0] = 0x44;
     let mut cat = validation(0).to_vec();
     cat.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20)); // initial/default
     cat.extend_from_slice(&header);
     let mut sec = boot_entry(0x88, 0x20, 0, 1, 30);
     sec[12] = 1;
     cat.extend_from_slice(&sec);
-    cat.extend_from_slice(&ext);
+    cat.extend_from_slice(&ext_more);
+    cat.extend_from_slice(&ext_last);
     cat.extend_from_slice(&boot_entry(0x88, 0, 0, 1, 40));
-    cat.extend_from_slice(&boot_entry(0x88, 0, 0, 1, 50)); // after the two section entries: not one
-    cat.extend_from_slice(&[0u8; 32]);
-    cat.extend_from_slice(&[0x77; 32]);
+    cat.extend_from_slice(&[0x77; 32]); // after the final header's entries: not part of the catalog
     let c = eltorito::parse_catalog(&cat).unwrap();
-    assert_eq!(c.entries.len(), 8);
+    assert_eq!(c.entries.len(), 6);
+    assert_eq!(c.end, End::FinalHeader);
     let Entry::Boot(d) = c.entries[0] else {
         panic!()
     };
@@ -166,7 +171,7 @@ fn eltorito_section() {
     let Entry::Header(h) = c.entries[1] else {
         panic!()
     };
-    assert_eq!((h.indicator, h.entry_count), (0x91, 2));
+    assert_eq!((h.indicator, h.entry_count, h.platform_id), (0x91, 2, 0));
     assert_eq!(&h.id_string[..4], b"LANG");
     let Entry::Boot(s1) = c.entries[2] else {
         panic!()
@@ -174,19 +179,34 @@ fn eltorito_section() {
     assert!(s1.is_section_entry && s1.continuation);
     assert_eq!(s1.selection_criteria_type, Some(1));
     assert_eq!(c.entries[3], Entry::Extension { more: true });
-    let Entry::Boot(s2) = c.entries[4] else {
+    assert_eq!(c.entries[4], Entry::Extension { more: false });
+    let Entry::Boot(s2) = c.entries[5] else {
         panic!()
     };
     assert!(s2.is_section_entry);
-    let Entry::Boot(after) = c.entries[5] else {
-        panic!()
-    };
-    assert!(
-        !after.is_section_entry,
-        "only the counted entries belong to the header"
-    );
-    assert_eq!(c.entries[6], Entry::Empty);
-    assert_eq!(c.entries[7], Entry::Unknown(0x77));
+    assert_eq!(s2.load_rba, 40);
+
+    // a non-final header (0x90) with one entry, then a final header with none
+    let mut h1 = [0u8; 32];
+    h1[0] = 0x90;
+    h1[2] = 1;
+    let mut h2 = [0u8; 32];
+    h2[0] = 0x91;
+    let mut two = validation(0).to_vec();
+    two.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    two.extend_from_slice(&h1);
+    two.extend_from_slice(&boot_entry(0x88, 0, 0, 1, 31));
+    two.extend_from_slice(&h2);
+    let c = eltorito::parse_catalog(&two).unwrap();
+    assert_eq!((c.entries.len(), c.end), (4, End::FinalHeader));
+
+    // a header that promises two entries and the data ends after one
+    let mut short = validation(0).to_vec();
+    short.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    short.extend_from_slice(&header);
+    short.extend_from_slice(&boot_entry(0x88, 0, 0, 1, 30));
+    let c = eltorito::parse_catalog(&short).unwrap();
+    assert_eq!((c.entries.len(), c.end), (3, End::EndOfData));
 }
 
 #[test]

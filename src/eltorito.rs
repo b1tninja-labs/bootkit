@@ -113,10 +113,23 @@ pub enum Entry<'a> {
         /// Another extension follows.
         more: bool,
     },
-    /// All 32 bytes zero.
-    Empty,
-    /// A record whose first byte matches no entry type; the byte is kept.
-    Unknown(u8),
+}
+
+/// Why parsing stopped. The specification text read says nothing about how a catalog ends, and real
+/// images put unrelated data right after the last entry, so the structure itself decides: the Initial/Default
+/// entry, then section headers each followed by exactly its counted entries (and their extensions),
+/// ending at the final header (`0x91`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The final section header (`0x91`) and its entries were read.
+    FinalHeader,
+    /// An all-zero record, taken as padding.
+    ZeroRecord,
+    /// A record that is not what the structure expects next (its first byte is kept); the data after the
+    /// last real entry, or a damaged catalog.
+    Unexpected(u8),
+    /// The data ended first.
+    EndOfData,
 }
 
 /// A parsed boot catalog.
@@ -124,8 +137,10 @@ pub enum Entry<'a> {
 pub struct Catalog<'a> {
     /// The validation entry.
     pub validation: Validation<'a>,
-    /// Every following 32-byte record, in order.
+    /// The records that belong to the catalog, in order.
     pub entries: Vec<Entry<'a>>,
+    /// Why parsing stopped.
+    pub end: End,
 }
 
 fn le16(b: &[u8]) -> u16 {
@@ -145,8 +160,31 @@ fn parse_validation(r: &[u8]) -> Result<Validation<'_>, ElToritoError> {
     })
 }
 
-/// Parse a boot catalog: a validation entry followed by as many whole 32-byte records as `d` holds
-/// (a trailing partial record is ignored). The caller bounds `d`, typically to one or a few sectors.
+fn boot_entry(r: &[u8], is_section_entry: bool) -> BootEntry {
+    BootEntry {
+        indicator: r[0],
+        media_type: r[1] & 0x0F,
+        continuation: r[1] & 0x20 != 0,
+        load_segment: le16(&r[2..4]),
+        system_type: r[4],
+        sector_count: le16(&r[6..8]),
+        load_rba: u32::from_le_bytes([r[8], r[9], r[10], r[11]]),
+        is_section_entry,
+        selection_criteria_type: is_section_entry.then_some(r[12]),
+    }
+}
+
+/// What the structure expects next.
+enum Expect {
+    Default,
+    Header,
+    SectionEntry(u16),
+    Extension(u16),
+}
+
+/// Parse a boot catalog: a validation entry, the Initial/Default entry, then section headers with their
+/// entries, stopping where the structure ends (see [`End`]). A trailing partial record is ignored. The caller
+/// bounds `d`, typically to one or a few sectors.
 ///
 /// # Errors
 ///
@@ -156,47 +194,72 @@ pub fn parse_catalog(d: &[u8]) -> Result<Catalog<'_>, ElToritoError> {
     let mut records = d.chunks_exact(ENTRY_LEN);
     let validation = parse_validation(records.next().ok_or(ElToritoError::TooShort)?)?;
     let mut entries = Vec::new();
-    let mut section_left: u16 = 0;
-    for r in records {
-        let entry = if r.iter().all(|&b| b == 0) {
-            Entry::Empty
-        } else {
-            match r[0] {
-                0x88 | 0x00 => {
-                    let is_section_entry = section_left > 0;
-                    section_left = section_left.saturating_sub(1);
-                    Entry::Boot(BootEntry {
-                        indicator: r[0],
-                        media_type: r[1] & 0x0F,
-                        continuation: r[1] & 0x20 != 0,
-                        load_segment: le16(&r[2..4]),
-                        system_type: r[4],
-                        sector_count: le16(&r[6..8]),
-                        load_rba: u32::from_le_bytes([r[8], r[9], r[10], r[11]]),
-                        is_section_entry,
-                        selection_criteria_type: is_section_entry.then_some(r[12]),
-                    })
-                }
-                0x90 | 0x91 => {
-                    let h = SectionHeader {
-                        indicator: r[0],
-                        platform_id: r[1],
-                        entry_count: le16(&r[2..4]),
-                        id_string: &r[4..0x20],
-                    };
-                    section_left = h.entry_count;
-                    Entry::Header(h)
-                }
-                0x44 => Entry::Extension {
-                    more: r[1] & 0x20 != 0,
-                },
-                other => Entry::Unknown(other),
-            }
+    let mut expect = Expect::Default;
+    let mut final_header = false;
+    let end = loop {
+        let Some(r) = records.next() else {
+            break End::EndOfData;
         };
-        entries.push(entry);
-    }
+        if r.iter().all(|&b| b == 0) {
+            break End::ZeroRecord;
+        }
+        match (&expect, r[0]) {
+            (Expect::Default, 0x88 | 0x00) => {
+                entries.push(Entry::Boot(boot_entry(r, false)));
+                expect = Expect::Header;
+            }
+            (Expect::Header, 0x90 | 0x91) => {
+                let h = SectionHeader {
+                    indicator: r[0],
+                    platform_id: r[1],
+                    entry_count: le16(&r[2..4]),
+                    id_string: &r[4..0x20],
+                };
+                final_header = h.indicator == 0x91;
+                expect = if h.entry_count > 0 {
+                    Expect::SectionEntry(h.entry_count)
+                } else if final_header {
+                    entries.push(Entry::Header(h));
+                    break End::FinalHeader;
+                } else {
+                    Expect::Header
+                };
+                entries.push(Entry::Header(h));
+            }
+            (Expect::SectionEntry(left), 0x88 | 0x00) => {
+                let left = *left;
+                let e = boot_entry(r, true);
+                entries.push(Entry::Boot(e));
+                expect = if e.continuation {
+                    Expect::Extension(left - 1)
+                } else if left > 1 {
+                    Expect::SectionEntry(left - 1)
+                } else if final_header {
+                    break End::FinalHeader;
+                } else {
+                    Expect::Header
+                };
+            }
+            (Expect::Extension(left), 0x44) => {
+                let left = *left;
+                let more = r[1] & 0x20 != 0;
+                entries.push(Entry::Extension { more });
+                expect = if more {
+                    Expect::Extension(left)
+                } else if left > 0 {
+                    Expect::SectionEntry(left)
+                } else if final_header {
+                    break End::FinalHeader;
+                } else {
+                    Expect::Header
+                };
+            }
+            (_, other) => break End::Unexpected(other),
+        }
+    };
     Ok(Catalog {
         validation,
         entries,
+        end,
     })
 }

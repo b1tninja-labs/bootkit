@@ -250,7 +250,6 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
     let entries: Vec<String> = cat
         .entries
         .iter()
-        .filter(|e| !matches!(e, eltorito::Entry::Empty))
         .map(|e| match e {
             eltorito::Entry::Boot(b) => format!(
                 "{{\"type\":\"boot\",\"bootable\":{},\"media_type\":{},\"load_segment\":{},\"system_type\":{},\"sector_count\":{},\"load_rba\":{},\"section_entry\":{}}}",
@@ -261,15 +260,14 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
                 h.indicator == 0x91, h.platform_id, h.entry_count, js(ascii_view(h.id_string).trim_end_matches('.'))
             ),
             eltorito::Entry::Extension { more } => format!("{{\"type\":\"extension\",\"more\":{more}}}"),
-            eltorito::Entry::Unknown(b) => format!("{{\"type\":\"unknown\",\"first_byte\":{b}}}"),
-            eltorito::Entry::Empty => String::new(),
         })
         .collect();
     let json = format!(
-        "{{\"kind\":\"eltorito\",\"catalog_sector\":{},\"platform_id\":{},\"validation_id\":{},\"entries\":[{}]}}",
+        "{{\"kind\":\"eltorito\",\"catalog_sector\":{},\"platform_id\":{},\"validation_id\":{},\"end\":{},\"entries\":[{}]}}",
         rec.catalog_sector,
         cat.validation.platform_id,
         js(ascii_view(cat.validation.id_string).trim_end_matches('.')),
+        js(&format!("{:?}", cat.end)),
         entries.join(",")
     );
     let mut text = format!(
@@ -303,7 +301,7 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
             eltorito::Entry::Header(h) => {
                 let _ = writeln!(text, "  section header: {} entries", h.entry_count);
             }
-            _ => {}
+            eltorito::Entry::Extension { .. } => {}
         }
     }
     Ok(Report { json, text })
