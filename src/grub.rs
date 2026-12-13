@@ -195,10 +195,12 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
     let mut cfg = Config::default();
     let mut stack: Vec<Block> = Vec::new();
     let mut pending: Option<Block> = None;
+    // How many of `stack` are submenus, kept here so that no line walks the whole stack: the depth
+    // is chosen by the input.
+    let mut submenus = 0;
     for line in text.split('\n') {
         let ws = words(line);
         let Some(first) = ws.first() else { continue };
-        let submenus = stack.iter().filter(|b| matches!(b, Block::Submenu)).count();
         let opens = ws.iter().filter(|w| *w == "{").count();
         let closes = ws.iter().filter(|w| *w == "}").count();
         let kind = match first.as_str() {
@@ -226,12 +228,7 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
             }
         } else if first != "}" {
             // A command: attach to the innermost enclosing entry block, if any.
-            let owner = stack.iter().rev().find_map(|b| match b {
-                Block::Entry(i) => Some(*i),
-                _ => None,
-            });
-            let innermost_is_entry = matches!(stack.last(), Some(Block::Entry(_)));
-            if let (Some(i), true) = (owner, innermost_is_entry) {
+            if let Some(&Block::Entry(i)) = stack.last() {
                 let mut it = ws.iter().filter(|w| *w != ";" && *w != "{" && *w != "}");
                 if let Some(name) = it.next() {
                     cfg.entries[i].commands.push(Command {
@@ -245,6 +242,7 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
         let mut remaining_opens = opens;
         if let Some(b) = new_block {
             if remaining_opens > 0 {
+                submenus += usize::from(matches!(b, Block::Submenu));
                 stack.push(b);
                 remaining_opens -= 1;
             } else {
@@ -252,6 +250,7 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
             }
         } else if remaining_opens > 0 {
             if let Some(b) = pending.take() {
+                submenus += usize::from(matches!(b, Block::Submenu));
                 stack.push(b);
                 remaining_opens -= 1;
             }
@@ -260,7 +259,9 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
             stack.push(Block::Other);
         }
         for _ in 0..closes {
-            stack.pop();
+            if matches!(stack.pop(), Some(Block::Submenu)) {
+                submenus -= 1;
+            }
         }
     }
     Ok(cfg)

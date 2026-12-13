@@ -253,3 +253,17 @@ fn eltorito_reads_the_boot_record_and_catalog_from_an_image() {
         Some(2)
     );
 }
+
+#[test]
+fn grub_text_view_does_not_grow_with_the_square_of_the_nesting() {
+    let tmp = Tmp::new("nesting");
+    let input = "submenu s {\nx\n".repeat(2000);
+    let o = run(&["grub", "--text", &tmp.file("grub.cfg", input.as_bytes())]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        o.stdout.len() < 10 * input.len(),
+        "{} bytes from {}",
+        o.stdout.len(),
+        input.len()
+    );
+}

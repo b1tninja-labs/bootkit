@@ -14,3 +14,8 @@
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
 - The library is `no_std` with `alloc`.
 - `ROADMAP.md` (43 rows, 14 built) and `docs/sources.md` (sources and what is unverified).
+- `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
+  product-specific `component.product` form; nothing is compared.
+- Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every
+  line (quadratic time on deeply nested input), and the `bootkit-cli grub --text` view indents at
+  most 16 levels (its output grew with the square of the nesting).

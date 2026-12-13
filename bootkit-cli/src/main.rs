@@ -32,6 +32,9 @@ const ISO_SECTOR: u64 = 2048;
 const BOOT_RECORD_SECTOR: u64 = 17;
 /// The catalog is read from its first sector, at most this many bytes (128 records).
 const CATALOG_READ: u64 = 4096;
+/// The deepest `grub` indent of the human view; the depth is chosen by the input, and an indent per
+/// level would make the output grow with the square of the input.
+const MAX_INDENT: usize = 16;
 
 struct Failure {
     kind: &'static str,
@@ -394,21 +397,10 @@ fn cmd_grub(data: &[u8]) -> Result<Report, Failure> {
         let _ = writeln!(text, "set {}={}", s.name, s.value);
     }
     for e in &c.entries {
-        let _ = writeln!(
-            text,
-            "{}{:?} {:?}",
-            "  ".repeat(e.submenu_depth),
-            e.kind,
-            e.title
-        );
+        let indent = "  ".repeat(e.submenu_depth.min(MAX_INDENT));
+        let _ = writeln!(text, "{indent}{:?} {:?}", e.kind, e.title);
         for x in &e.commands {
-            let _ = writeln!(
-                text,
-                "{}    {} {}",
-                "  ".repeat(e.submenu_depth),
-                x.name,
-                x.args.join(" ")
-            );
+            let _ = writeln!(text, "{indent}    {} {}", x.name, x.args.join(" "));
         }
     }
     Ok(Report {
