@@ -189,7 +189,7 @@ Fetched with `curl` into `D:\temp\claude\bootkit-research\raw\recheck\` (outside
 
 The WMI pages contradict themselves in places, so a format class must come from the identifier's bits and be checked against a real store: names against the format nibble in `BcdDeviceInteger_SdiDevice` 0x31000003 (device), `..._SdiPath` 0x32000004 (string), `..._RamdiskTftpBlockSize` 0x36000007 and `..._RamdiskTftpWindowSize` 0x36000008 (boolean nibble, text says integer), `BcdOSLoaderBoolean_ProcessorConfigurationFlags` 0x25000063 (integer), `BcdOSLoaderInteger_UseFirmwarePciSettings` 0x26000070 (boolean); text against nibble in `BcdOSLoaderInteger_MsiPolicy` 0x25000071 (says boolean) and `BcdLibraryIntegerList_AllowedInMemorySettings` 0x17000077 (says integer).
 
-**Where built code differs from these texts** (no code was changed):
+**Where built code differs from these texts** (what remains after the 2026-12-12 fixes):
 
 - `src/grub.rs` keeps `$` inside words, although §6.4 lists it among the metacharacters, so that `$name` and `${name}` are reported as written.
 - `src/grub.rs` ends an unclosed quote at the newline; §6.4 states no such limit on quoted text (a backslash-newline in double quotes is joined).
