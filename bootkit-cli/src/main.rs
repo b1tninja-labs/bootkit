@@ -4,7 +4,10 @@
 //! human view with `--text`. It **only reads**: it opens the one file given, read-only, never
 //! boots, emulates, runs or installs anything, opens no other file and uses no network.
 //!
-//! Commands: `eltorito` (an ISO image: the El Torito boot record at sector 17 and its boot catalog; reads two bounded ranges), `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
+//! Commands: `eltorito` (an ISO image: the El Torito boot record at sector 17 and its boot catalog; reads two
+//! bounded ranges. Sector 17 is counted from the start of the image, with 2048-byte sectors. El Torito puts
+//! the record at sector 17 of the **last session**, which is not looked for: on a multi-session image the
+//! answer is about the first session), `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
 //! (a Boot Loader Specification Type #1 entry; boot counting is read from the file name), `sbat`
 //! (`.sbat` or `SbatLevel` text), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
 //! `grub.cfg`), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
@@ -29,7 +32,8 @@ const HARD_MAX: u64 = 16 << 20;
 const SECTOR_READ: u64 = 4096;
 /// ISO 9660 logical sector size, assumed (ECMA-119 allows others; the usual value is 2048).
 const ISO_SECTOR: u64 = 2048;
-/// The boot record is at sector 17 (El Torito 1.0, section 2).
+/// The boot record is at sector 17 of the last session (El Torito 1.0, section 2); it is read at sector 17 of
+/// the image, so sessions after the first are not seen.
 const BOOT_RECORD_SECTOR: u64 = 17;
 /// The catalog is read from its first sector, at most this many bytes (128 records).
 const CATALOG_READ: u64 = 4096;
@@ -256,8 +260,11 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
         .iter()
         .map(|e| match e {
             eltorito::Entry::Boot(b) => format!(
-                "{{\"type\":\"boot\",\"bootable\":{},\"media_type\":{},\"load_segment\":{},\"system_type\":{},\"sector_count\":{},\"load_rba\":{},\"section_entry\":{}}}",
-                b.indicator == 0x88, b.media_type, b.load_segment, b.system_type, b.sector_count, b.load_rba, b.is_section_entry
+                "{{\"type\":\"boot\",\"bootable\":{},\"media_type\":{},\"load_segment\":{},\"system_type\":{},\"sector_count\":{},\"load_rba\":{},\"section_entry\":{},\"continuation\":{},\"atapi_driver\":{},\"scsi_driver\":{},\"selection_criteria_type\":{},\"selection_criteria_hex\":{}}}",
+                b.indicator == 0x88, b.media_type, b.load_segment, b.system_type, b.sector_count, b.load_rba, b.is_section_entry,
+                b.continuation, b.atapi_driver, b.scsi_driver,
+                b.selection_criteria_type.map_or_else(|| "null".to_string(), |t| t.to_string()),
+                js_opt(b.selection_criteria.map(|c| hex(&c)).as_deref())
             ),
             eltorito::Entry::Header(h) => format!(
                 "{{\"type\":\"section_header\",\"final\":{},\"platform_id\":{},\"entry_count\":{},\"id\":{}}}",
@@ -301,6 +308,17 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
                     b.load_rba,
                     b.sector_count
                 );
+                if let (Some(kind), Some(criteria)) =
+                    (b.selection_criteria_type, b.selection_criteria)
+                {
+                    let _ = writeln!(
+                        text,
+                        "    ATAPI driver: {}, SCSI drivers: {}, selection criteria type {kind}: {}",
+                        if b.atapi_driver { "yes" } else { "no" },
+                        if b.scsi_driver { "yes" } else { "no" },
+                        hex(&criteria)
+                    );
+                }
             }
             eltorito::Entry::Header(h) => {
                 let _ = writeln!(text, "  section header: {} entries", h.entry_count);

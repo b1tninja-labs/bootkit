@@ -191,14 +191,12 @@ The WMI pages contradict themselves in places, so a format class must come from 
 
 **Where built code differs from these texts** (no code was changed):
 
-- `src/eltorito.rs` module documentation says little-endian is not stated and that the 20-byte entry size is unmarked hexadecimal; §1.2 states both. The offsets it reads agree with Figures 2 to 7.
-- `src/eltorito.rs` sets `continuation` from bit 5 on the Initial/Default entry too, where Fig. 3 reserves bits 4-7; section-entry bits 6 and 7 (ATAPI, SCSI drivers) and the criteria bytes are not reported.
-- §4.3 says any boot indicator other than 88 is not bootable; the parser accepts only 88 and 00 and ends at any other value (`End::Unexpected`), a policy.
-- `bootkit-cli eltorito` reads sector 17 of the image, not of the last session.
 - `src/grub.rs` keeps `$` inside words, although §6.4 lists it among the metacharacters, so that `$name` and `${name}` are reported as written.
 - `src/grub.rs` ends an unclosed quote at the newline; §6.4 states no such limit on quoted text (a backslash-newline in double quotes is joined).
 - `src/grub.rs` does not interpret the reserved words of §6.4: `then linux /k` is reported as the command `then`, and a quoted `'menuentry'` still opens an entry.
 - `src/grub.rs` reports each of `| & < >` as a word of its own; §6.4 says only that they separate words. The quoting, brace, `;`, one-line entry, continuation and word-splitting differences found by this re-read were fixed 2026-12-12.
+- El Torito §4.3 says any boot indicator other than 88 is not bootable; the parser accepts only 88 and 00 and ends at any other value (`End::Unexpected`), a policy, documented in `src/eltorito.rs`.
+- `bootkit-cli eltorito` reads sector 17 of the image, not of the last session (documented in the CLI and `README.md`).
 
 ### El Torito, built 2026-12-05 (`src/eltorito.rs`)
 

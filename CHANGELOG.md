@@ -12,6 +12,10 @@
 - `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
 - `bls`: path constants and the entry/Type #2 file-name rules; `loader::interpret`: value grammars of `loader.conf` options.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
+  A section entry also reports its ATAPI and SCSI driver bits and its selection criteria; the
+  Initial/Default entry never reports `continuation`, its bits 4-7 being reserved. Ending at a boot
+  indicator other than 88 or 00 is documented as policy, and that `bootkit-cli eltorito` reads sector 17
+  of the image, not of the last session.
 - The library is `no_std` with `alloc`.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
 - `ROADMAP.md` (45 rows, 28 built) and `docs/sources.md` (sources and what is unverified).

@@ -1,21 +1,28 @@
 //! El Torito boot records and boot catalogs (BIOS booting from optical media).
 //!
 //! Source: *El Torito Bootable CD-ROM Format Specification* v1.0 (25 January 1995), text read from the
-//! web copy listed in `docs/sources.md`; the figures it prints are the layout, and the places where its
-//! text is inconsistent are named below. **Assumptions not stated by the source:** multi-byte fields are
-//! little-endian (the specification calls them Word and Dword for x86 BIOSes without saying so), the
-//! catalog entry size is 32 bytes (the figures run from offset 0 to 1F, while the prose prints "20 byte
-//! entries ... 40 to the sector", which reads as hexadecimal without a marker), and the layout of the
-//! Section Entry Extension (Figure 6's byte labels are shifted in the text) is read as byte 0 = `0x44`,
-//! byte 1 bit 5 = another extension follows. Nothing here reads a boot image, and nothing is executed.
+//! web copy listed in `docs/sources.md`; the figures it prints are the layout.
 //!
-//! The boot record lives in an ISO 9660 volume descriptor (ECMA-119 9.2); locating it (sector 17 of the
-//! last session) and the sector size belong to the caller or to `iso9660`.
+//! Section 1.2: numbers are hexadecimal unless stated, and Word and Dword values are little-endian. So the
+//! "20 byte entries" of section 2.0 are 32 bytes, 64 to the sector. Section 1.5: a sector is 800h (2048)
+//! bytes. One reading is this crate's own: the byte labels of Figure 6 (Section Entry Extension) are
+//! shifted in the text, and it is read as byte 0 = `0x44`, byte 1 bit 5 = another extension follows.
+//! Nothing here reads a boot image, and nothing is executed.
+//!
+//! **Policy, not the specification:** section 4.3 treats every boot indicator other than `0x88` as not
+//! bootable. [`parse_catalog`] accepts only `0x88` and `0x00` (Figures 3 and 5) in an entry and stops at
+//! any other value ([`End::Unexpected`]), so that unrelated data after a catalog is not reported as entries.
+//!
+//! The boot record lives in an ISO 9660 volume descriptor (ECMA-119 9.2); locating it (section 2.0: sector
+//! 17 of the last session) belongs to the caller or to `iso9660`.
 
 use alloc::vec::Vec;
 
 /// The size of a catalog entry.
 pub const ENTRY_LEN: usize = 32;
+
+/// The size of the vendor unique selection criteria of a Section Entry (bytes 0x0D to 0x1F).
+pub const SELECTION_CRITERIA_LEN: usize = 19;
 
 /// Why input was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,13 +74,21 @@ pub struct Validation<'a> {
 
 /// A boot entry: the Initial/Default entry (Figure 3) or a Section Entry (Figure 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // the flags are separate bits of byte 1, as Figure 5 names them
 pub struct BootEntry {
-    /// `0x88` bootable, `0x00` not.
+    /// `0x88` bootable, `0x00` not. Any other value ends the catalog (see [`End`]).
     pub indicator: u8,
     /// Media type, the low four bits of byte 1: 0 no emulation, 1 1.2 MB, 2 1.44 MB, 3 2.88 MB, 4 hard disk.
     pub media_type: u8,
-    /// Bit 5 of byte 1: a Section Entry Extension follows (Figure 5).
+    /// Bit 5 of byte 1 of a Section Entry: an Extension follows (Figure 5). False for the Initial/Default
+    /// entry, where the bit is reserved (Figure 3).
     pub continuation: bool,
+    /// Bit 6 of byte 1 of a Section Entry: the image contains an ATAPI driver (Figure 5). False for the
+    /// Initial/Default entry, where the bit is reserved.
+    pub atapi_driver: bool,
+    /// Bit 7 of byte 1 of a Section Entry: the image contains SCSI drivers (Figure 5). False for the
+    /// Initial/Default entry, where the bit is reserved.
+    pub scsi_driver: bool,
     /// Load segment; 0 means the traditional 0x7C0.
     pub load_segment: u16,
     /// System type, a copy of the partition table's type byte.
@@ -84,8 +99,12 @@ pub struct BootEntry {
     pub load_rba: u32,
     /// True when this entry follows a section header (a Section Entry), false for the Initial/Default entry.
     pub is_section_entry: bool,
-    /// Selection criteria type (byte 0xC) of a Section Entry; `None` for the Initial/Default entry.
+    /// Selection criteria type (byte 0xC) of a Section Entry: 0 none, 1 language and version (IBM), others
+    /// reserved and kept; `None` for the Initial/Default entry.
     pub selection_criteria_type: Option<u8>,
+    /// The vendor unique selection criteria (bytes 0x0D to 0x1F) of a Section Entry, as written and not
+    /// decoded; `None` for the Initial/Default entry. Those of an Extension are not reported.
+    pub selection_criteria: Option<[u8; SELECTION_CRITERIA_LEN]>,
 }
 
 /// A section header (Figure 4).
@@ -118,7 +137,8 @@ pub enum Entry<'a> {
 /// Why parsing stopped. The specification text read says nothing about how a catalog ends, and real
 /// images put unrelated data right after the last entry, so the structure itself decides: the Initial/Default
 /// entry, then section headers each followed by exactly its counted entries (and their extensions),
-/// ending at the final header (`0x91`).
+/// ending at the final header (`0x91`). Ending at a boot indicator other than `0x88` or `0x00` is policy:
+/// section 4.3 would call such an entry not bootable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     /// The final section header (`0x91`) and its entries were read.
@@ -164,13 +184,16 @@ fn boot_entry(r: &[u8], is_section_entry: bool) -> BootEntry {
     BootEntry {
         indicator: r[0],
         media_type: r[1] & 0x0F,
-        continuation: r[1] & 0x20 != 0,
+        continuation: is_section_entry && r[1] & 0x20 != 0,
+        atapi_driver: is_section_entry && r[1] & 0x40 != 0,
+        scsi_driver: is_section_entry && r[1] & 0x80 != 0,
         load_segment: le16(&r[2..4]),
         system_type: r[4],
         sector_count: le16(&r[6..8]),
         load_rba: u32::from_le_bytes([r[8], r[9], r[10], r[11]]),
         is_section_entry,
         selection_criteria_type: is_section_entry.then_some(r[12]),
+        selection_criteria: is_section_entry.then(|| core::array::from_fn(|i| r[13 + i])),
     }
 }
 

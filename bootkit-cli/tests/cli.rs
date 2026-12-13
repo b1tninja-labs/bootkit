@@ -224,6 +224,14 @@ fn eltorito_reads_the_boot_record_and_catalog_from_an_image() {
     img[cat + 32] = 0x88;
     img[cat + 38..cat + 40].copy_from_slice(&4u16.to_le_bytes());
     img[cat + 40..cat + 44].copy_from_slice(&21u32.to_le_bytes());
+    // a final section header with one entry: ATAPI and SCSI bits, criteria type 1 and its bytes
+    img[cat + 64] = 0x91;
+    img[cat + 66] = 1;
+    img[cat + 96] = 0x88;
+    img[cat + 97] = 0xC0;
+    img[cat + 108] = 1;
+    img[cat + 109] = 0xAB;
+    img[cat + 127] = 0xCD;
     let o = run(&["eltorito", &tmp.file("a.iso", &img)]);
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
     let s = out(&o);
@@ -233,6 +241,25 @@ fn eltorito_reads_the_boot_record_and_catalog_from_an_image() {
         "{s}"
     );
     assert!(s.contains("\"sector_count\":4,\"load_rba\":21"), "{s}");
+    let criteria = format!("ab{}cd", "00".repeat(17));
+    assert!(
+        s.contains("\"section_entry\":false,\"continuation\":false,\"atapi_driver\":false,\"scsi_driver\":false,\"selection_criteria_type\":null,\"selection_criteria_hex\":null}"),
+        "{s}"
+    );
+    assert!(
+        s.contains(&format!(
+            "\"section_entry\":true,\"continuation\":false,\"atapi_driver\":true,\"scsi_driver\":true,\"selection_criteria_type\":1,\"selection_criteria_hex\":\"{criteria}\"}}"
+        )),
+        "{s}"
+    );
+    let t = out(&run(&["eltorito", "--text", &tmp.file("t.iso", &img)]));
+    assert!(
+        t.contains(&format!(
+            "ATAPI driver: yes, SCSI drivers: yes, selection criteria type 1: {criteria}"
+        )),
+        "{t}"
+    );
+    assert_eq!(t.matches("ATAPI driver").count(), 1, "{t}");
     // an image without a boot record, a short image, and a catalog pointer past the end are invalid
     assert_eq!(
         run(&["eltorito", &tmp.file("plain.iso", &vec![0u8; 40_000])])

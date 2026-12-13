@@ -103,11 +103,14 @@ fn eltorito_entry() {
     );
     assert_eq!(b.system_type, 0xEF);
     assert!(!b.is_section_entry && b.selection_criteria_type.is_none() && !b.continuation);
+    assert!(!b.atapi_driver && !b.scsi_driver && b.selection_criteria.is_none());
     assert_eq!(c.end, End::EndOfData);
 
     // a not-bootable default entry, a segment, and the reserved high nibble of the media byte
     let mut cat2 = validation(0).to_vec();
-    cat2.extend_from_slice(&boot_entry(0x00, 0xF2, 0x07C0, 2880, 99));
+    let mut reserved = boot_entry(0x00, 0xF2, 0x07C0, 2880, 99);
+    reserved[12..].fill(0xA5); // unused in the Initial/Default entry
+    cat2.extend_from_slice(&reserved);
     let Entry::Boot(n) = eltorito::parse_catalog(&cat2).unwrap().entries[0] else {
         panic!()
     };
@@ -121,7 +124,75 @@ fn eltorito_entry() {
         ),
         (0, 2, 0x07C0, 2880, 99)
     );
-    assert!(n.continuation, "0xF2 has bit 5 set");
+    // Figure 3 reserves bits 4 to 7 and bytes 0C to 1F of the default entry: none of them is reported
+    assert!(!n.continuation && !n.atapi_driver && !n.scsi_driver);
+    assert_eq!(
+        (n.selection_criteria_type, n.selection_criteria),
+        (None, None)
+    );
+}
+
+#[test]
+fn eltorito_section_entry_bits_and_criteria() {
+    let mut header = [0u8; 32];
+    header[0] = 0x91;
+    header[2] = 3;
+    let mut cat = validation(0).to_vec();
+    cat.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    cat.extend_from_slice(&header);
+    let mut atapi = boot_entry(0x88, 0x40, 0, 1, 30);
+    atapi[12] = 1;
+    for (b, v) in atapi[13..].iter_mut().zip(0x10u8..) {
+        *b = v;
+    }
+    cat.extend_from_slice(&atapi);
+    cat.extend_from_slice(&boot_entry(0x88, 0x80, 0, 1, 31));
+    cat.extend_from_slice(&boot_entry(0x00, 0x14, 0, 1, 32)); // bit 4 is reserved
+    let c = eltorito::parse_catalog(&cat).unwrap();
+    assert_eq!((c.entries.len(), c.end), (5, End::FinalHeader));
+    let section = |i: usize| match c.entries[i] {
+        Entry::Boot(b) => b,
+        other => panic!("boot entry expected: {other:?}"),
+    };
+    let a = section(2);
+    assert_eq!(
+        (a.media_type, a.continuation, a.atapi_driver, a.scsi_driver),
+        (0, false, true, false)
+    );
+    assert_eq!(a.selection_criteria_type, Some(1));
+    let criteria: [u8; eltorito::SELECTION_CRITERIA_LEN] =
+        core::array::from_fn(|i| 0x10 + u8::try_from(i).unwrap());
+    assert_eq!(a.selection_criteria, Some(criteria));
+    let s = section(3);
+    assert_eq!(
+        (s.continuation, s.atapi_driver, s.scsi_driver),
+        (false, false, true)
+    );
+    assert_eq!(s.selection_criteria_type, Some(0));
+    assert_eq!(s.selection_criteria, Some([0; 19]));
+    let r = section(4);
+    assert_eq!(
+        (r.media_type, r.continuation, r.atapi_driver, r.scsi_driver),
+        (4, false, false, false)
+    );
+}
+
+/// Policy: section 4.3 calls every indicator other than 0x88 not bootable, the parser ends instead.
+#[test]
+fn eltorito_other_indicators_end_the_catalog() {
+    let mut default = validation(0).to_vec();
+    default.extend_from_slice(&boot_entry(0x01, 0, 0, 4, 20));
+    let c = eltorito::parse_catalog(&default).unwrap();
+    assert_eq!((c.entries.len(), c.end), (0, End::Unexpected(0x01)));
+    let mut header = [0u8; 32];
+    header[0] = 0x91;
+    header[2] = 1;
+    let mut section = validation(0).to_vec();
+    section.extend_from_slice(&boot_entry(0x88, 0, 0, 4, 20));
+    section.extend_from_slice(&header);
+    section.extend_from_slice(&boot_entry(0x80, 0, 0, 1, 30));
+    let c = eltorito::parse_catalog(&section).unwrap();
+    assert_eq!((c.entries.len(), c.end), (2, End::Unexpected(0x80)));
 }
 
 #[test]

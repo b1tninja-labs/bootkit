@@ -43,7 +43,8 @@ bootkit-cli <sector|entry|sbat|loader|grub|eltorito|bcd> [--text] [--max-bytes N
 
 It reads the one file you name, read-only, and prints one line of JSON (or a human view with
 `--text`). It examines only: it never boots, emulates, runs or installs anything, opens no other
-file and uses no network. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
+file and uses no network. `eltorito` reads sector 17 of the image (2048-byte sectors), not of the
+last session as El Torito places it, so later sessions of a multi-session image are not seen. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
 4096 bytes). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
 2 invalid input, 3 over the limit, 4 io or usage, 5 unsupported.
 
