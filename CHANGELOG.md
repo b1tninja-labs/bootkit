@@ -19,3 +19,5 @@
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every
   line (quadratic time on deeply nested input), and the `bootkit-cli grub --text` view indents at
   most 16 levels (its output grew with the square of the nesting).
+- `loader::variable`, `loader::VARIABLES`, `loader::VENDOR_GUID`: names and labels of the boot-loader interface variables; values are not decoded.
+- `win`: the documented paths of `bootmgfw.efi`, the BCD store, `memtest.efi` and `winload.efi`, and `win::lookup` (ASCII case-insensitive).

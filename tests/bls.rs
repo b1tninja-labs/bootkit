@@ -147,8 +147,57 @@ beep
 }
 
 #[test]
-#[ignore = "loader.vars.names: not built; see ROADMAP.md"]
-fn loader_vars_names() {}
+fn loader_vars_names() {
+    let guid = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
+    assert_eq!(loader::VENDOR_GUID, guid);
+    // Every name the sources give (docs/sources.md), typed here independently of the table.
+    let names = "BootCountPath BootSecret ConfigConsoleMode ConfigTimeout ConfigTimeoutOneShot \
+        DevicePartUUID DeviceURL Entries EntryDefault EntryLastBooted EntryOneShot EntryPreferred \
+        EntrySelected EntrySysFail FactoryResetVariables Features FirmwareInfo FirmwareType \
+        ImageIdentifier Info KeyboardLayout PcrSMBIOS SysFailReason SystemToken TimeExecUSec \
+        TimeInitUSec TimeMenuUSec Tpm2ActivePcrBanks";
+    let stub = "DevicePartUUID DeviceURL Features ImageIdentifier Info PcrInitRDConfExts \
+        PcrInitRDSysExts PcrKernelImage PcrKernelParameters Profile TofuAddons TofuState";
+    let all: Vec<String> = names
+        .split_whitespace()
+        .map(|n| format!("Loader{n}"))
+        .chain(stub.split_whitespace().map(|n| format!("Stub{n}")))
+        .collect();
+    let table: Vec<&str> = loader::VARIABLES.iter().map(|v| v.name).collect();
+    assert_eq!(table, all);
+    for name in &all {
+        let v = loader::variable(guid, name).unwrap();
+        assert_eq!(v.name, name);
+        assert!(!v.label.is_empty(), "{name}");
+    }
+    assert_eq!(
+        loader::variable(guid, "LoaderEntrySelected").unwrap().label,
+        "boot entry being booted"
+    );
+    assert_eq!(
+        loader::variable(&guid.to_uppercase(), "LoaderInfo").map(|v| v.name),
+        Some("LoaderInfo")
+    );
+    // Another vendor's GUID, another case, a shortened or lengthened name.
+    let other = "8cf2644b-4b0b-428f-9387-6d876050dc67";
+    assert_eq!(loader::variable(other, "LoaderInfo"), None);
+    assert_eq!(loader::variable("", "LoaderInfo"), None);
+    for name in [
+        "loaderinfo",
+        "LoaderInf",
+        "LoaderInfoX",
+        "LoaderInfo\0",
+        "LoaderTimeMenuUsec",
+        "",
+    ] {
+        assert_eq!(loader::variable(guid, name), None, "{name:?}");
+    }
+    let tofu = loader::variable(guid, "StubTofuRecord-abc").unwrap();
+    assert_eq!(tofu.name, loader::STUB_TOFU_RECORD_PREFIX);
+    assert_eq!(loader::variable(guid, "StubTofuRecord-"), None);
+    assert_eq!(loader::variable(guid, "StubTofuRecord"), None);
+    assert_eq!(loader::variable(other, "StubTofuRecord-abc"), None);
+}
 
 #[test]
 fn loaderconf_values() {

@@ -1,4 +1,9 @@
-//! `loader.conf` of systemd-boot, as text.
+//! `loader.conf` of systemd-boot, as text, and the names of the boot-loader interface variables.
+//!
+//! The variable names are read raw 2026-12-12 (`docs/sources.md`) from systemd's
+//! `docs/BOOT_LOADER_INTERFACE.md`, the "EFI Variables" sections of `systemd-boot(7)` and
+//! `systemd-stub(7)`, and, for spellings and `StubFeatures`, the sources under `src/boot/`. Only
+//! names are here: reading a variable and decoding its value is not this crate's (`efikit`).
 //!
 //! Source: systemd `loader.conf(5)`, raw `man/loader.conf.xml` read 2026-12-05 (`docs/sources.md`):
 //! UTF-8, lines separated by line feed, empty lines and lines starting with `#` ignored, every other
@@ -139,4 +144,143 @@ pub fn interpret<'a>(opt: &Option_<'a>) -> Interpreted<'a> {
         ),
         _ => Interpreted::Text(v),
     }
+}
+
+/// Vendor GUID of the boot-loader interface variables, as printed text.
+pub const VENDOR_GUID: &str = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
+
+/// Start of the name of a `systemd-stub` trust-on-first-use record; the profile's token follows.
+pub const STUB_TOFU_RECORD_PREFIX: &str = "StubTofuRecord-";
+
+/// The name of one variable under [`VENDOR_GUID`], and what the sources say it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Variable {
+    /// The variable name; [`STUB_TOFU_RECORD_PREFIX`] for the one name that carries a token.
+    pub name: &'static str,
+    /// A short description for people.
+    pub label: &'static str,
+}
+
+const fn var(name: &'static str, label: &'static str) -> Variable {
+    Variable { name, label }
+}
+
+/// Every fixed name the sources give under [`VENDOR_GUID`], in alphabetical order. The one name
+/// with a token in it is [`STUB_TOFU_RECORD_PREFIX`] and is not listed.
+pub const VARIABLES: [Variable; 40] = [
+    var(
+        "LoaderBootCountPath",
+        "path of the entry that carries the boot counters",
+    ),
+    var(
+        "LoaderBootSecret",
+        "per-system secret, not accessible to the OS",
+    ),
+    var("LoaderConfigConsoleMode", "menu console mode"),
+    var("LoaderConfigTimeout", "menu timeout"),
+    var(
+        "LoaderConfigTimeoutOneShot",
+        "menu timeout for the next boot only",
+    ),
+    var(
+        "LoaderDevicePartUUID",
+        "partition UUID the boot loader was started from",
+    ),
+    var("LoaderDeviceURL", "URL the boot loader was downloaded from"),
+    var(
+        "LoaderEntries",
+        "identifiers of the discovered boot entries",
+    ),
+    var("LoaderEntryDefault", "default boot entry"),
+    var("LoaderEntryLastBooted", "boot entry last attempted"),
+    var("LoaderEntryOneShot", "boot entry for the next boot only"),
+    var(
+        "LoaderEntryPreferred",
+        "preferred boot entry, skipping entries marked bad",
+    ),
+    var("LoaderEntrySelected", "boot entry being booted"),
+    var("LoaderEntrySysFail", "boot entry for a system failure"),
+    var(
+        "LoaderFactoryResetVariables",
+        "request to erase the boot loader variables",
+    ),
+    var("LoaderFeatures", "feature flags of the boot loader"),
+    var("LoaderFirmwareInfo", "firmware information"),
+    var("LoaderFirmwareType", "firmware type information"),
+    var(
+        "LoaderImageIdentifier",
+        "path of the boot loader executable",
+    ),
+    var("LoaderInfo", "boot loader version"),
+    var(
+        "LoaderKeyboardLayout",
+        "keyboard layout reported by the firmware",
+    ),
+    var(
+        "LoaderPcrSMBIOS",
+        "PCR index SMBIOS structures were measured into",
+    ),
+    var("LoaderSysFailReason", "reason for a system failure"),
+    var(
+        "LoaderSystemToken",
+        "secret data used to derive the OS seed",
+    ),
+    var(
+        "LoaderTimeExecUSec",
+        "time the boot loader finished, in microseconds",
+    ),
+    var(
+        "LoaderTimeInitUSec",
+        "time the boot loader started, in microseconds",
+    ),
+    var(
+        "LoaderTimeMenuUSec",
+        "boot loader menu time, in microseconds",
+    ),
+    var("LoaderTpm2ActivePcrBanks", "active TPM2 PCR banks"),
+    var(
+        "StubDevicePartUUID",
+        "partition UUID the unified kernel image is on",
+    ),
+    var("StubDeviceURL", "URL the kernel image was downloaded from"),
+    var("StubFeatures", "feature flags of the stub"),
+    var("StubImageIdentifier", "path of the unified kernel image"),
+    var("StubInfo", "stub version"),
+    var(
+        "StubPcrInitRDConfExts",
+        "PCR index for initrd configuration extensions",
+    ),
+    var(
+        "StubPcrInitRDSysExts",
+        "PCR index for initrd system extensions",
+    ),
+    var("StubPcrKernelImage", "PCR index for the kernel image"),
+    var(
+        "StubPcrKernelParameters",
+        "PCR index for the kernel command line",
+    ),
+    var("StubProfile", "index of the selected profile"),
+    var("StubTofuAddons", "addons trusted on first use"),
+    var("StubTofuState", "state of the record of trusted addons"),
+];
+
+const STUB_TOFU_RECORD: Variable = var(
+    STUB_TOFU_RECORD_PREFIX,
+    "record of addons trusted on first use",
+);
+
+/// Label a variable by its vendor GUID (printed form, any ASCII case) and name (exactly as
+/// spelled in the sources). `None` for any other GUID or name.
+#[must_use]
+pub fn variable(vendor_guid: &str, name: &str) -> Option<Variable> {
+    if !vendor_guid.eq_ignore_ascii_case(VENDOR_GUID) {
+        return None;
+    }
+    if name
+        .strip_prefix(STUB_TOFU_RECORD_PREFIX)
+        .is_some_and(|token| !token.is_empty())
+    {
+        return Some(STUB_TOFU_RECORD);
+    }
+    VARIABLES.into_iter().find(|v| v.name == name)
 }
