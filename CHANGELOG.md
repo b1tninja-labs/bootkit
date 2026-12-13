@@ -14,7 +14,7 @@
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
 - The library is `no_std` with `alloc`.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
-- `ROADMAP.md` (43 rows, 14 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (45 rows, 28 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

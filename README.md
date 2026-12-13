@@ -12,7 +12,7 @@ Status: early (version 0.1.0, `publish = false`). Built so far:
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
   digest (`mbr`).
 
-`ROADMAP.md` lists everything else (39 rows, most open) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (45 rows, 28 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.
