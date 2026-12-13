@@ -191,6 +191,13 @@ fn hostile_nesting() {
     // many plain blocks, then many commands that have no entry to belong to
     let text = format!("{}{}", "{\n".repeat(N), "x\n".repeat(N));
     assert_eq!(grub::scan(text.as_bytes()).unwrap().entries.len(), 0);
+    // references that never close, on one line: the look ahead must not run to the end each time
+    for part in ["${", "$", "\\\n", "\"", "'"] {
+        assert_eq!(
+            grub::scan(part.repeat(N).as_bytes()).unwrap().entries.len(),
+            0
+        );
+    }
 }
 
 #[test]

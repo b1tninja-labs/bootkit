@@ -61,7 +61,7 @@ menuentry Windows
             .iter()
             .map(|x| x.name.as_str())
             .collect::<Vec<_>>(),
-        ["if", "linux", "fi"]
+        ["if", "then", "linux", "fi"]
     );
     let win = &c.entries[3];
     assert_eq!(win.title, "Windows");
@@ -83,6 +83,122 @@ linux /x
     .unwrap();
     assert_eq!(c.entries[0].commands.len(), 0);
     assert_eq!(grub::scan(&[0xFF]), Err(grub::GrubError::NotUtf8));
+}
+
+/// The commands of the first entry, each as its words.
+fn commands(cfg: &[u8]) -> Vec<Vec<String>> {
+    let c = grub::scan(cfg).unwrap();
+    c.entries[0]
+        .commands
+        .iter()
+        .map(|x| [std::slice::from_ref(&x.name), &x.args].concat())
+        .collect()
+}
+
+fn settings(cfg: &[u8]) -> Vec<(String, String)> {
+    let c = grub::scan(cfg).unwrap();
+    c.settings.into_iter().map(|s| (s.name, s.value)).collect()
+}
+
+#[test]
+fn grub_quoted_braces_are_text() {
+    let cfg = br#"menuentry '{' --id "}" --class \{ {
+  echo '}' "{" \} ';' '|'
+  linux /k
+}
+"#;
+    let c = grub::scan(cfg).unwrap();
+    assert_eq!(c.entries[0].title, "{");
+    assert_eq!(c.entries[0].id.as_deref(), Some("}"));
+    assert_eq!(c.entries[0].classes, ["{"]);
+    assert_eq!(
+        commands(cfg),
+        [vec!["echo", "}", "{", "}", ";", "|"], vec!["linux", "/k"]]
+    );
+}
+
+#[test]
+fn grub_braced_variables_stay_in_the_word() {
+    let cfg = b"set root=${x}
+menuentry ${t} {
+  linux ($root)/k-${ver}.img ${?} $y \"${z}\"
+}
+";
+    assert_eq!(settings(cfg), [("root".into(), "${x}".into())]);
+    assert_eq!(grub::scan(cfg).unwrap().entries[0].title, "${t}");
+    assert_eq!(
+        commands(cfg),
+        [["linux", "($root)/k-${ver}.img", "${?}", "$y", "${z}"]]
+    );
+    // not a reference: the brace is a real one, and an escaped `$` starts none
+    for open in [
+        "menuentry a${ linux /k }",
+        "menuentry a${\nlinux /k }",
+        "menuentry \\${ linux /k }",
+    ] {
+        assert_eq!(commands(open.as_bytes()), [["linux", "/k"]], "{open}");
+    }
+}
+
+#[test]
+fn grub_semicolon_ends_a_command() {
+    assert_eq!(
+        settings(b"set a=1; set b=2;set c=3\n"),
+        [("a", "1"), ("b", "2"), ("c", "3")].map(|(n, v)| (n.into(), v.into()))
+    );
+    assert_eq!(
+        commands(b"menuentry a {\n true; linux /x;initrd /y ;\n}\n"),
+        [vec!["true"], vec!["linux", "/x"], vec!["initrd", "/y"]]
+    );
+    // a comment may start right after it, and hides what follows
+    assert_eq!(
+        settings(b"set a=1;# set b=2; {\nset c=3\n"),
+        [("a", "1"), ("c", "3")].map(|(n, v)| (n.into(), v.into()))
+    );
+}
+
+#[test]
+fn grub_one_line_entry_keeps_its_commands() {
+    let cfg = b"submenu s { menuentry a { linux /x; initrd /y }; menuentry b {boot} }
+set after=1
+";
+    let c = grub::scan(cfg).unwrap();
+    let got: Vec<_> = c
+        .entries
+        .iter()
+        .map(|e| (e.title.as_str(), e.submenu_depth, e.commands.len()))
+        .collect();
+    assert_eq!(got, [("s", 0, 0), ("a", 1, 2), ("b", 1, 1)]);
+    assert_eq!(c.entries[1].commands[1].args, ["/y"]);
+    assert_eq!(c.entries[2].commands[0].name, "boot");
+    assert_eq!(c.settings.len(), 1, "every block was closed");
+}
+
+#[test]
+fn grub_backslash_newline_joins_lines() {
+    for nl in ["\n", "\r\n"] {
+        let cfg = "menuentry a \\\n--id b {\n  linux /vm\\\nlinuz \\\n    quiet \"x\\\ny\"\n}\n"
+            .replace('\n', nl);
+        let c = grub::scan(cfg.as_bytes()).unwrap();
+        assert_eq!(c.entries[0].id.as_deref(), Some("b"));
+        assert_eq!(
+            commands(cfg.as_bytes()),
+            [["linux", "/vmlinuz", "quiet", "xy"]]
+        );
+    }
+    // not inside single quotes or a comment, and a bare newline still ends an unclosed quote
+    assert_eq!(
+        commands(b"menuentry a {\n x 'p\\\n y # c \\\n z \"q\n w\n}\n"),
+        [vec!["x", "p\\"], vec!["y"], vec!["z", "q"], vec!["w"]]
+    );
+}
+
+#[test]
+fn grub_other_metacharacters_split_words() {
+    assert_eq!(
+        commands(b"menuentry a {\n a|b&c<d>e '|&<>' f\\|g\n}\n"),
+        [["a", "|", "b", "&", "c", "<", "d", ">", "e", "|&<>", "f|g"]]
+    );
 }
 
 #[test]

@@ -195,9 +195,10 @@ The WMI pages contradict themselves in places, so a format class must come from 
 - `src/eltorito.rs` sets `continuation` from bit 5 on the Initial/Default entry too, where Fig. 3 reserves bits 4-7; section-entry bits 6 and 7 (ATAPI, SCSI drivers) and the criteria bytes are not reported.
 - §4.3 says any boot indicator other than 88 is not bootable; the parser accepts only 88 and 00 and ends at any other value (`End::Unexpected`), a policy.
 - `bootkit-cli eltorito` reads sector 17 of the image, not of the last session.
-- `src/grub.rs` counts a **quoted** `'{'` or `'}'` as a brace (`echo '}'` closes the entry; `menuentry '{'` loses its title), against its own documentation.
-- `src/grub.rs` splits `${name}` at its braces (`set root=${x}` gives the value `$`).
-- `src/grub.rs` does not end a command at `;` (`true; linux /x` is one command; only the first `set` of `set a=1; set b=2` is kept), ignores the commands of a one-line `menuentry a { ... }`, does not join backslash-newline, and does not split words at `| & < >`.
+- `src/grub.rs` keeps `$` inside words, although §6.4 lists it among the metacharacters, so that `$name` and `${name}` are reported as written.
+- `src/grub.rs` ends an unclosed quote at the newline; §6.4 states no such limit on quoted text (a backslash-newline in double quotes is joined).
+- `src/grub.rs` does not interpret the reserved words of §6.4: `then linux /k` is reported as the command `then`, and a quoted `'menuentry'` still opens an entry.
+- `src/grub.rs` reports each of `| & < >` as a word of its own; §6.4 says only that they separate words. The quoting, brace, `;`, one-line entry, continuation and word-splitting differences found by this re-read were fixed 2026-12-12.
 
 ### El Torito, built 2026-12-05 (`src/eltorito.rs`)
 
