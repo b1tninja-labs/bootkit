@@ -1,7 +1,11 @@
 //! Built rows have tests; the others are stubs that stay `#[ignore]` with their row id until built, never deleted.
 
-use bootkit::bls::{self, BlsError, Entry, ImageKind, parse_boot_count};
+use bootkit::bls::{
+    self, BlsError, Entry, ImageKind, SortEntry, compare_entries, parse_boot_count,
+};
 use bootkit::loader;
+use bootkit::version::compare;
+use std::cmp::Ordering::{Equal, Greater, Less};
 
 #[test]
 fn bls_type1_parse() {
@@ -104,8 +108,182 @@ fn bls_counting() {
 }
 
 #[test]
-#[ignore = "bls.sort: not built; see ROADMAP.md"]
-fn bls_sort() {}
+fn bls_sort_versions() {
+    // Every example of UAPI.10 1.0, "Examples".
+    let equal = [
+        ("11", "11"),
+        ("systemd-123", "systemd-123"),
+        ("11\u{3b1}", "11\u{3b2}"),
+        ("1_", "1"),
+        ("_1", "1"),
+        ("1+", "1"),
+        ("+1", "1"),
+    ];
+    for (a, b) in equal {
+        assert_eq!(compare(a, b), Equal, "{a:?} == {b:?}");
+        assert_eq!(compare(b, a), Equal, "{b:?} == {a:?}");
+    }
+    let less = [
+        ("bar-123", "foo-123"),
+        ("123", "123a"),
+        ("123", "123.a"),
+        ("123.a", "123.b"),
+        ("123.a", "123a"),
+        ("B", "a"),
+        ("", "0"),
+        ("0", "0."),
+        ("0", "0.0"),
+        ("~", "0"),
+        ("~", ""),
+        ("1_", "1.2"),
+        ("1.3.3", "1_2_3"),
+        ("1+", "1.2"),
+        ("1.3.3", "1+2+3"),
+    ];
+    for (a, b) in less {
+        assert_eq!(compare(a, b), Less, "{a:?} < {b:?}");
+        assert_eq!(compare(b, a), Greater, "{b:?} > {a:?}");
+    }
+    let chain = [
+        "122.1",
+        "123~rc1-1",
+        "123",
+        "123-a",
+        "123-a.1",
+        "123-1",
+        "123-1.1",
+        "123^post1",
+        "123.a-1",
+        "123.1-1",
+        "123a-1",
+        "124-1",
+    ];
+    for (i, a) in chain.iter().enumerate() {
+        for (j, b) in chain.iter().enumerate() {
+            assert_eq!(compare(a, b), i.cmp(&j), "{a:?} {b:?}");
+        }
+    }
+    // Steps the examples leave open.
+    assert_eq!(compare("007", "7"), Equal, "leading zeros are skipped");
+    assert_eq!(compare("9", "10"), Less, "numbers, not text");
+    assert_eq!(compare("a", "0"), Greater, "an empty number is 0");
+    assert_eq!(compare("ab", "b"), Less, "letter by letter, not by length");
+    assert_eq!(compare("1~~", "1~"), Greater, "step 3 follows step 2");
+    assert_eq!(compare("1^", "1"), Greater);
+    assert_eq!(compare("-_B", "-B"), Equal, "a separator behind a mark");
+    assert_eq!(compare("^-", "^."), Greater, "steps 5 and 6 follow in turn");
+}
+
+#[test]
+fn bls_sort_versions_hostile() {
+    let zeros = "0".repeat(100_000);
+    let nines = "9".repeat(100_000);
+    assert_eq!(compare(&format!("1{zeros}"), &nines), Greater);
+    assert_eq!(compare(&format!("{zeros}2"), "1"), Greater);
+    assert_eq!(compare(&"~".repeat(100_000), ""), Less);
+    assert_eq!(
+        compare(&"-.".repeat(100_000), &"_".repeat(100_000)),
+        Greater
+    );
+
+    // An order on every string of up to three of these characters, so sorting cannot panic.
+    let mut all = vec![String::new()];
+    let mut start = 0;
+    for _ in 0..3 {
+        let end = all.len();
+        for i in start..end {
+            for c in ['0', '1', 'a', 'B', '-', '.', '~', '^', '_'] {
+                let s = format!("{}{c}", all[i]);
+                all.push(s);
+            }
+        }
+        start = end;
+    }
+    let mut sorted: Vec<&str> = Vec::new();
+    for s in &all {
+        let at = sorted.partition_point(|x| compare(x, s) != Greater);
+        sorted.insert(at, s);
+    }
+    let mut rank = vec![0];
+    for pair in sorted.windows(2) {
+        let step = usize::from(compare(pair[0], pair[1]) != Equal);
+        rank.push(rank[rank.len() - 1] + step);
+    }
+    for (a, i) in sorted.iter().zip(&rank) {
+        for (b, j) in sorted.iter().zip(&rank) {
+            assert_eq!(compare(a, b), i.cmp(j), "{a:?} {b:?}");
+        }
+    }
+}
+
+fn entry<'a>(
+    file_name: &'a str,
+    sort_key: Option<&'a str>,
+    machine_id: Option<&'a str>,
+    version: Option<&'a str>,
+) -> SortEntry<'a> {
+    SortEntry {
+        file_name,
+        sort_key,
+        machine_id,
+        version,
+    }
+}
+
+#[test]
+fn bls_sort() {
+    let plain = |name| entry(name, None, None, None);
+    let keyed = |name, key, mid, ver| entry(name, Some(key), mid, ver);
+    // In menu order; each neighbouring pair is decided by one rule.
+    let menu = [
+        // sort-key increasing, before machine-id, version and file name
+        keyed("a.conf", "alpha", Some("2"), Some("1")),
+        // machine-id increasing, absent lowest, before version
+        keyed("b.conf", "beta", None, Some("1")),
+        keyed("c.conf", "beta", Some("1"), Some("1")),
+        // version decreasing, before the file name
+        keyed("d.conf", "beta", Some("2"), Some("10")),
+        keyed("z.conf", "beta", Some("2"), Some("9")),
+        // an absent version is the empty one
+        keyed("zz.conf", "beta", Some("2"), None),
+        // no sort-key: later, by file name decreasing; the other keys are not looked at
+        entry("n-10.conf", None, Some("9"), Some("1")),
+        entry("n-9+3.conf", None, Some("1"), Some("2")),
+        // the suffix is removed before comparing
+        plain("m-1.conf"),
+        plain("m.conf"),
+        entry("l-1.efi", Some(""), None, Some("99")),
+        plain("l.efi"),
+        // bad entries last, under the same rules, however good their keys
+        keyed("y+0.conf", "alpha", None, Some("99")),
+        plain("x+0-10.conf"),
+        plain("x+0-2.conf"),
+    ];
+    for (i, a) in menu.iter().enumerate() {
+        for (j, b) in menu.iter().enumerate() {
+            assert_eq!(compare_entries(a, b), i.cmp(&j), "{a:?} {b:?}");
+        }
+    }
+
+    // What the rules do not tell apart is equal.
+    assert_eq!(
+        compare_entries(&plain("a_1.conf"), &plain("a+1.efi")),
+        Equal
+    );
+    // A counter that does not fit a u32 is not read, so the entry is not bad.
+    assert_eq!(
+        compare_entries(&plain("b+0-99999999999.conf"), &plain("a.conf")),
+        Less
+    );
+
+    let parsed =
+        Entry::parse(b"sort-key fedora\nmachine-id 6a98\nversion 3.8\nversion 9\nlinux /k\n")
+            .unwrap();
+    assert_eq!(
+        SortEntry::new("f.conf", &parsed),
+        keyed("f.conf", "fedora", Some("6a98"), Some("3.8"))
+    );
+}
 
 #[test]
 fn bls_type2() {

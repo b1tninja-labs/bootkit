@@ -11,8 +11,23 @@
 //! Policies this module adds (the specification does not state them): blank lines are skipped, a
 //! line with no space is a key with an empty value, only the space character separates key from
 //! value, and a trailing carriage return stays in the value.
+//!
+//! [`compare_entries`] is the order of the specification's "Sorting" section (read raw again
+//! 2026-12-12). Readings it takes where the text is open:
+//!
+//! - An empty `sort-key` counts as not set, as the "Alphanumerical Order" section treats empty and
+//!   unspecified strings alike.
+//! - An absent `version` is compared as the empty version string; the text says how an absent
+//!   `machine-id` compares but not an absent `version`.
+//! - "The suffix removed" from the file name is `.conf` or `.efi`. The boot counter stays, as the
+//!   section's last note says it need not be removed.
+//! - A name is "bad" only when [`parse_boot_count`] reads it: a counter too large for a `u32`
+//!   leaves the entry uncounted.
+//! - Entries the rules do not tell apart compare equal; a stable sort keeps the caller's order.
 
+use crate::version;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 /// Why an entry file was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlsError {
@@ -218,4 +233,66 @@ pub fn parse_boot_count(file_name: &str) -> Option<BootCount> {
         tries_done: done.map_or(Ok(0), str::parse).ok()?,
         has_tries_done: done.is_some(),
     })
+}
+
+/// What the sort order looks at in one entry. For a Type #2 entry the caller supplies the values.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SortEntry<'a> {
+    /// The entry's file name, suffix and boot counter included.
+    pub file_name: &'a str,
+    /// The `sort-key` value.
+    pub sort_key: Option<&'a str>,
+    /// The `machine-id` value.
+    pub machine_id: Option<&'a str>,
+    /// The `version` value.
+    pub version: Option<&'a str>,
+}
+
+impl<'a> SortEntry<'a> {
+    /// The sort fields of a Type #1 entry; a repeated key counts with its first value.
+    #[must_use]
+    pub fn new(file_name: &'a str, entry: &Entry<'a>) -> Self {
+        Self {
+            file_name,
+            sort_key: entry.get("sort-key"),
+            machine_id: entry.get("machine-id"),
+            version: entry.get("version"),
+        }
+    }
+}
+
+/// The menu order of two entries: [`Ordering::Less`] means `a` is listed before `b`.
+///
+/// Entries that are not bad come first. Then, when both have a `sort-key`: `sort-key` and
+/// `machine-id` increasing by bytes, and `version` decreasing by [`version::compare`]. An entry
+/// with a `sort-key` comes before one without. What is still equal is ordered by file name without
+/// its suffix, decreasing by [`version::compare`].
+#[must_use]
+pub fn compare_entries(a: &SortEntry<'_>, b: &SortEntry<'_>) -> Ordering {
+    let bad = |e: &SortEntry<'_>| parse_boot_count(e.file_name).is_some_and(|c| c.is_bad());
+    bad(a)
+        .cmp(&bad(b))
+        .then_with(|| {
+            let key_a = a.sort_key.filter(|k| !k.is_empty());
+            let key_b = b.sort_key.filter(|k| !k.is_empty());
+            match (key_a, key_b) {
+                (Some(x), Some(y)) => x
+                    .cmp(y)
+                    .then_with(|| a.machine_id.unwrap_or("").cmp(b.machine_id.unwrap_or("")))
+                    .then_with(|| {
+                        version::compare(b.version.unwrap_or(""), a.version.unwrap_or(""))
+                    }),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        })
+        .then_with(|| version::compare(stem(b.file_name), stem(a.file_name)))
+}
+
+fn stem(file_name: &str) -> &str {
+    file_name
+        .strip_suffix(".conf")
+        .or_else(|| file_name.strip_suffix(".efi"))
+        .unwrap_or(file_name)
 }

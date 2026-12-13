@@ -10,6 +10,7 @@ pub mod loader;
 pub mod mbr;
 pub mod sbat;
 pub mod sector;
+pub mod version;
 pub mod win;
 
 /// The name of this crate, as Cargo knows it.

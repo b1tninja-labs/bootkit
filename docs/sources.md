@@ -151,6 +151,17 @@ Still to re-read raw: everything else listed as web-read above.
 | `https://www.gnu.org/software/grub/manual/grub/grub.html` (1,136,066 bytes, read the whole file as text) | `ed9c8c1552b184f2292d8dbf00025de2194f4ba227060e01adf90aaa5c332fe3` | 17.1.1 `menuentry` signature with `--class`, `--users`, `--unrestricted`, `--hotkey`, `--id`, and "title always assigned to $1"; 17.1.2 `submenu`; the quoting section: backslash, single quotes (literal), double quotes (`$` and `\` special); the manual states no formal grammar. The scan in `src/grub.rs` is partial by design and says so |
 | fatgen103 v1.03 (text extract, not in the corpus) | not hashed | `BS_jmpBoot` offset 0 size 3 with forms `EB ?? 90` and `E9 ?? ??`; `BS_OEMName` offset 3 size 8; `BPB_BytsPerSec` offset 11 |
 
+### UAPI version order and sorting (2026-12-12, for `bls.sort`)
+
+Fetched with `curl`; the Markdown sources were read whole (version format) or in the parts named (boot loader).
+
+| Source | sha256 of the fetched bytes | Confirmed |
+|---|---|---|
+| `https://raw.githubusercontent.com/uapi-group/specifications/main/specs/version_format_specification.md` (UAPI.10 version 1.0, 6,493 bytes) | `4af6de333a2136c25df01d8ea8912302bededf5c25c5f1f641f92399ef48dc11` | the character set, the eight comparison steps and the examples, all of which are in `tests/bls.rs::bls_sort_versions`. **Open:** where to go after a step skips `~`, `-`, `^` or `.`; read literally, separators behind the mark are not skipped and the result is not transitive (`-_B`, `-B`, `-0B`): the reading taken is in `src/version.rs` |
+| `https://raw.githubusercontent.com/uapi-group/specifications/main/specs/boot_loader_specification.md` (41,470 bytes) | `9f75843d3d964db3a9fab80ccd7e1b65f82b23b8ab15a8bc5df2910b3007f46f` | "Sorting" (four rules and three notes), "Alphanumerical Order", "Version Order". **Not stated:** how an absent `version` compares, whether an empty `sort-key` is set: policy in `src/bls.rs` |
+
+The rendered page of the first, `https://uapi-group.org/specifications/specs/version_format_specification/` (17,468 bytes, sha256 `a5c8852dca986d41a4ac6ed58b5b031fe6024bffc26b787a21c008ac8ecfec0b`), was fetched too and not used.
+
 ### El Torito, built 2026-12-05 (`src/eltorito.rs`)
 
 The specification text used is the `pdftotext` extraction of the Princeton web copy (`D:\temp\claude\bootkit-research\eltorito.txt`); the PDF was not viewed as a picture. Unverified readings, each also stated in the module documentation:
