@@ -4,7 +4,9 @@ A read-only, sans-I/O library that **examines** boot artifacts a caller already 
 **never boots, emulates, runs or installs** anything, and it never opens a file: the caller reads
 the bytes and passes them in.
 
-Status: early (version 0.1.0, `publish = false`). Built so far:
+Status: early. `bootkit` 0.1.0 and `bootkit-cli` 0.1.0 are on crates.io, both built from commit `c65e565`. The
+list below describes this repository, which is ahead of 0.1.0: `CHANGELOG.md` says what is not released yet (El Torito,
+version order and menu sort, `SbatLevel` payloads, loader variable names and Windows paths among it). Built so far:
 
 - Boot Loader Specification Type #1 entries (`*.conf`) and boot-counting file names (`bls`).
 - El Torito boot records and catalogs (`eltorito`), from bytes the caller read out of an ISO image.
@@ -51,6 +53,8 @@ file and uses no network. `eltorito` reads sector 17 of the image (2048-byte sec
 last session as El Torito places it, so later sessions of a multi-session image are not seen. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
 4096 bytes; `eltorito` reads its two fixed ranges whatever the cap says). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
 2 invalid input, 3 over the limit, 4 io or usage, 5 unsupported.
+
+The published `bootkit-cli` 0.1.0 has no `eltorito` command.
 
 ## Develop
 

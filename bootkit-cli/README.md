@@ -13,4 +13,5 @@ Commands: `sector` (first-sector facts), `eltorito` (an ISO image's El Torito bo
 yet: answers `unsupported`). Input is capped at 1 MiB by default (16 MiB at most). Exit codes: 0 ok, 2 invalid input,
 3 over the limit, 4 io or usage, 5 unsupported. See the library's `README.md` and `ROADMAP.md` for the plan.
 
-Not published yet: `publish = false`.
+Published on crates.io as `bootkit-cli` 0.1.0 (`cargo install bootkit-cli`). This page describes the repository:
+0.1.0 has no `eltorito` command; see `CHANGELOG.md` in the repository for what is not released yet.

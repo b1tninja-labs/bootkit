@@ -1,24 +1,16 @@
 # Changelog
 
-## Unreleased (0.1.0, `publish = false`)
+## Unreleased
 
-- `bls`: Boot Loader Specification Type #1 entry parser (`Entry`), the images an entry names
-  (`Entry::images`; kernels and unified kernel images are named, never read), and boot-counting file
-  names (`parse_boot_count`).
-- `sbat`: parser for `.sbat` section and `SbatLevel` text.
-- `mbr`: the 440-byte boot-code region of a master boot record, its extent, emptiness and a
-  caller-supplied digest.
-- `loader`: systemd-boot `loader.conf` lines; `grub`: a text scan of `grub.cfg`; `sector`: first-sector facts.
-- `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
+Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is still 0.1.0.
+
 - `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
   section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
-- `bls`: path constants and the entry/Type #2 file-name rules; `loader::interpret`: value grammars of `loader.conf` options.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
   A section entry also reports its ATAPI and SCSI driver bits and its selection criteria; the
   Initial/Default entry never reports `continuation`, its bits 4-7 being reserved. Ending at a boot
   indicator other than 88 or 00 is documented as policy, and that `bootkit-cli eltorito` reads sector 17
   of the image, not of the last session.
-- The library is `no_std` with `alloc`.
 - `grub::parse_env`: the GRUB environment block (`grubenv`): records, escaping, padding and where a damaged record
   ended the reading, as GRUB 2.14 reads it. The external `env_block` is not followed; there is no command for it.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
@@ -44,3 +36,19 @@
   kept in its word, `;` ends a command, a one-line `menuentry a { ... }` records its commands,
   backslash-newline joins lines and `| & < >` split words.
 - `win`: the documented paths of `bootmgfw.efi`, the BCD store, `memtest.efi` and `winload.efi`, and `win::lookup` (ASCII case-insensitive).
+
+## 0.1.0 - 2026-12-05
+
+`bootkit` and `bootkit-cli`, published to crates.io from commit `c65e565`.
+
+- `bls`: Boot Loader Specification Type #1 entry parser (`Entry`), the images an entry names
+  (`Entry::images`; kernels and unified kernel images are named, never read), and boot-counting file
+  names (`parse_boot_count`).
+- `sbat`: parser for `.sbat` section and `SbatLevel` text.
+- `mbr`: the 440-byte boot-code region of a master boot record, its extent, emptiness and a
+  caller-supplied digest.
+- `loader`: systemd-boot `loader.conf` lines; `grub`: a text scan of `grub.cfg`; `sector`: first-sector facts.
+- `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
+- `bls`: path constants and the entry/Type #2 file-name rules; `loader::interpret`: value grammars of `loader.conf` options.
+- The library is `no_std` with `alloc`.
+- `ROADMAP.md` (44 rows, 17 built) and `docs/sources.md` (sources and what is unverified).

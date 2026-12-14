@@ -95,6 +95,8 @@ source it does not know must be added to its table). No layout, number or GUID i
   `menuentry` blocks and `set` lines are recognised.
 - **D5, El Torito owner.** `iso9660` leaves boot records unread and nobody owns the catalog. Recommended: `bootkit`,
   reading the volume descriptors through `iso9660`.
+  Since then `isokit` 0.2.0, a Rust ISO 9660 reader on crates.io, documents handing the boot record and catalog bytes to
+  this crate's parser (`descriptors`, then `read_sector_at`), with neither crate depending on the other (read 2026-12-13).
 - **D6, BCD sources.** Microsoft publishes no hive or element specification; the only element identifiers read are on an
   archived WMI page. Decide whether archived pages plus a real store are an acceptable anchor, or whether the BCD rows
   stay unbuilt.
