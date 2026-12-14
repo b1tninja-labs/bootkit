@@ -10,6 +10,8 @@
   caller-supplied digest.
 - `loader`: systemd-boot `loader.conf` lines; `grub`: a text scan of `grub.cfg`; `sector`: first-sector facts.
 - `bootkit-cli`: a separate std-only crate; `sector`, `entry`, `sbat`, `loader`, `grub` print JSON or a human view; `bcd` answers `unsupported`.
+- `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
+  section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
 - `bls`: path constants and the entry/Type #2 file-name rules; `loader::interpret`: value grammars of `loader.conf` options.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
   A section entry also reports its ATAPI and SCSI driver bits and its selection criteria; the
@@ -18,9 +20,9 @@
   of the image, not of the last session.
 - The library is `no_std` with `alloc`.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
-- `ROADMAP.md` (45 rows, 28 built) and `docs/sources.md` (sources and what is unverified).
 - `grub::scan`: a `menuentry` with no `{` no longer takes a later command's block, the separate
   value of `--users` is not read as the title, and a backslash at the end of the text adds no word.
+- `ROADMAP.md` (45 rows, 29 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

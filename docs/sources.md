@@ -1,9 +1,9 @@
 # bootkit sources: the specification spine
 
 Written 2026-12-05 (M0). **In primarysource** means a tool of the `primarysource` MCP server serves it, with a ref.
-**In D:\reference** means the file is on disk but no MCP tool serves it. **Web-read** means it was fetched from the URL
-in this session through a fetch tool that **summarised** the page, so key names below are leads to re-read raw
-(`ROADMAP.md` row `src.recheck`), not verified text. **Not found** means searched and absent. Nothing here quotes a
+**In D:\reference** means the file is on disk but no MCP tool serves it. Some web sources were first read through a fetch tool
+that **summarised** the page; all of those were fetched again raw, with a sha256 and a date in the re-read sections
+below (`ROADMAP.md` row `src.recheck`). **Not found** means searched and absent. Nothing here quotes a
 specification, and no row in `ROADMAP.md` takes a layout, number or GUID from memory.
 
 Scope change 2026-12-05: Linux kernel images (UKI, EFI stub, bzImage, arm64 Image, uImage/FIT, vmlinux) are `vmlinuxkit`'s.
@@ -51,22 +51,22 @@ El Torito "segment usually 7C0" is the only mention). So the crate can report ex
 caller-supplied digest; recognising which boot loader a region belongs to is heuristic and secondary, never normative
 (`mbr.code.known`, owner decision D3).
 
-### Linux boot loaders (web-read only)
+### Linux boot loaders (re-read raw)
 
 | Source | URL | Used for | State |
 |---|---|---|---|
-| Boot Loader Specification (UAPI group) | `https://uapi-group.org/specifications/specs/boot_loader_specification/` | `bls.*` | Web-read, about 7,000 to 8,000 words. Headings: partitions, Type #1 entries and keys, directory layout, conformance marker file, Type #2 EFI UKIs, locating entries, boot counting, sorting. Type #1 keys: title, version, machine-id, sort-key, linux, initrd, efi, uki, uki-url, options, devicetree, devicetree-overlay, architecture, profile, extra. Paths `/loader/entries/*.conf`, `/loader/entries.srel`, `/EFI/Linux/*.efi`. Boot counting `+tries-left-tries-done` before the suffix |
+| Boot Loader Specification (UAPI group) | `https://uapi-group.org/specifications/specs/boot_loader_specification/` | `bls.*` | **Read raw** (first and UAPI re-reads below). Headings: partitions, Type #1 entries and keys, directory layout, conformance marker file, Type #2 EFI UKIs, locating entries, boot counting, sorting. Type #1 keys: title, version, machine-id, sort-key, linux, initrd, efi, uki, uki-url, options, devicetree, devicetree-overlay, architecture, profile, extra. Paths `/loader/entries/*.conf`, `/loader/entries.srel`, `/EFI/Linux/*.efi`. Boot counting `+tries-left-tries-done` before the suffix |
 | Discoverable Partitions Specification (UAPI group) | `https://uapi-group.org/specifications/specs/discoverable_partitions_specification/` | `bls.paths` (ESP, XBOOTLDR type GUIDs) | **Read raw** (third raw re-read below). GUIDs are partition-table facts (`diskkit`); only the two the BLS names are used here |
-| shim `SBAT.md` | `https://raw.githubusercontent.com/rhboot/shim/main/SBAT.md` | `sbat.*` | Web-read, about 3,300 words. **The file is `SBAT.md` at the repository root; `docs/sbat.md`, as an earlier brief said, does not exist.** Header line `sbat,1,SBAT Version,sbat,1,<URL>`, columns component_name, component_generation, vendor_name, vendor_package_name, vendor_version, vendor_url, the `.sbat` section, the SbatLevel variable |
-| systemd `loader.conf(5)`, `systemd-boot(7)`, `systemd-stub(7)`, `bootctl(1)`, `kernel-install(8)` | raw `man/*.xml` under `github.com/systemd/systemd` (main) | `loaderconf.parse`, `loader.vars.names` | Web-read, 1,300 to 8,000 words each. `systemd.boot-entries` does not exist as a page; entries are the Boot Loader Specification. Variable GUID 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f, Loader* and Stub* variable names |
-| systemd `docs/BOOT_LOADER_INTERFACE.md` | raw `github.com/systemd/systemd` main | `loader.vars.names` | Web-read, about 2,000 words |
+| shim `SBAT.md` | `https://raw.githubusercontent.com/rhboot/shim/main/SBAT.md` | `sbat.*` | **Read raw** (first re-read below). **The file is `SBAT.md` at the repository root; `docs/sbat.md`, as an earlier brief said, does not exist.** Header line `sbat,1,SBAT Version,sbat,1,<URL>`, columns component_name, component_generation, vendor_name, vendor_package_name, vendor_version, vendor_url, the `.sbat` section, the SbatLevel variable |
+| systemd `loader.conf(5)`, `systemd-boot(7)`, `systemd-stub(7)`, `bootctl(1)`, `kernel-install(8)` | raw `man/*.xml` under `github.com/systemd/systemd` (main) | `loaderconf.parse`, `loader.vars.names` | **Read raw** (second re-read and both third re-reads below). `systemd.boot-entries` does not exist as a page; entries are the Boot Loader Specification. Variable GUID 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f, Loader* and Stub* variable names |
+| systemd `docs/BOOT_LOADER_INTERFACE.md` | raw `github.com/systemd/systemd` main | `loader.vars.names` | **Read raw** (`loader.vars.names` and `win.paths` re-read below) |
 | GRUB manual | `https://www.gnu.org/software/grub/manual/grub/grub.html` | `grub.*`, `sbat.grub` | **Read raw** (whole file fetched; sections read are listed under the third raw re-read below): §6.4 (configuration syntax), §15 (environment variables, §15.2 environment block), §17.1 (menu commands), §19.4 (UEFI Secure Boot and shim), §19.5 (generation number based revocation). **No formal grammar** (D4). Not in `D:\reference\info` (binutils, coreutils, gcc, gdb, glibc, make only) |
 
 ### Windows boot manager and BCD
 
 | Source | Used for | State |
 |---|---|---|
-| Microsoft Learn, BCD system store settings for UEFI-based platforms (`learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/bcd-system-store-settings-for-uefi`) | `win.paths` | Web-read, about 1,300 words: {bootmgr} `\EFI\Microsoft\Boot\bootmgfw.efi`, {fwbootmgr}, the loader object (device, path `\Windows\system32\winload.efi`, osdevice, systemroot), {memdiag} `memtest.efi`, {default}, {current}, displayorder |
+| Microsoft Learn, BCD system store settings for UEFI-based platforms (`learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/bcd-system-store-settings-for-uefi`) | `win.paths` | **Read raw** (`loader.vars.names` and `win.paths` re-read below): {bootmgr} `\EFI\Microsoft\Boot\bootmgfw.efi`, {fwbootmgr}, the loader object (device, path `\Windows\system32\winload.efi`, osdevice, systemroot), {memdiag} `memtest.efi`, {default}, {current}, displayorder |
 | Microsoft Learn, `bcdedit /set` | `win.bcd.elements` | **Read raw** (third raw re-read below): option **names** only, no element identifiers |
 | Archived WMI provider pages `previous-versions/windows/desktop/bcd/*` | `win.bcd.elements`, `win.bcd.objects`, `win.bcd.devices` | **Read raw** (third raw re-read below): element identifiers for the library, boot manager, OS loader, resume, memory diagnostic and device-object enumerations, the `BcdElementType` bit layout, the `BcdObject` type field and the `BcdDeviceData` classes. These describe the WMI view; none states the hive or binary layout |
 | BCD hive layout (`Objects\{GUID}\Elements\<id>\Element`) | `win.bcd.hive`, `win.bcd.objects` | **Not found.** No Microsoft document in openspecs, msdocs or Learn states it. The registry hive format has no Microsoft specification either (`winhive` cites Suhanov's unofficial note and [MS-RRP] 3.1.5.27) |
@@ -125,8 +125,9 @@ Sizes are the fetch tool's estimates, not measurements.
 
 ## Unverified
 
-- Every web-read name above came through a summarising fetch tool. `src.recheck` re-fetches raw text, records sha256 and
-  date, and confirms each key name before a row is built.
+- Key names are confirmed by a person reading the raw text; `tests/spec.rs::src_recheck` checks only that a sha256 and a
+  date are recorded for the sources built rows cite, not the bytes (the copies are outside the repository).
+- The hashes of the three real ISOs under "El Torito, built" are of images that are not among the fetched copies.
 - Name: `bootkit` was checked 2026-12-04 (`PLAN.md`); trademarks were not.
 
 ## Raw re-read (2026-12-05, closes `src.recheck` for two sources)
@@ -141,7 +142,7 @@ taken from them:
 
 Read again 2026-12-12 from the same `SBAT.md` bytes for `sbat.level`: "UEFI SBAT Variable content" and the examples after it show the payload as lines of a name and a minimum generation number (`sbat,1`, `shim,1`, `grub,1`, `grub.fedora,2`), each ended by a line feed; "Generation-Based Revocation Scenarios" says the `sbat` line defines the version of the revocation metadata format and names global and product-specific minimum generation numbers. **Not stated:** a rule that a dot marks a product-specific name (read from the examples), any form for version-specific numbers, further fields, and any previous, latest or automatic policy.
 
-Still to re-read raw: everything else listed as web-read above.
+The other sources first read through the summarising tool were re-read in the sections below.
 
 ### Second raw re-read (2026-12-05, for the command line)
 
@@ -149,7 +150,7 @@ Still to re-read raw: everything else listed as web-read above.
 |---|---|---|
 | `https://raw.githubusercontent.com/systemd/systemd/main/man/loader.conf.xml` (22,473 bytes) | `ec198bb00af74ffea73642e7f9c8e32c11a31e5f1e65fb382807660718a264fe` | UTF-8; lines separated by line feed; empty and `#` lines ignored; other lines are "an option name, followed by whitespace, and the option value"; the 14 option names in `loader::KNOWN_OPTIONS`; booleans `yes/y/true/t/on/1` and `no/n/false/f/off/0` (not interpreted yet). **Not stated:** that whitespace means space or tab only |
 | `https://www.gnu.org/software/grub/manual/grub/grub.html` (1,136,066 bytes, read the whole file as text) | `ed9c8c1552b184f2292d8dbf00025de2194f4ba227060e01adf90aaa5c332fe3` | 17.1.1 `menuentry` signature with `--class`, `--users`, `--unrestricted`, `--hotkey`, `--id`, and "title always assigned to $1"; 17.1.2 `submenu`; the quoting section: backslash, single quotes (literal), double quotes (`$` and `\` special); the manual states no formal grammar. The scan in `src/grub.rs` is partial by design and says so |
-| fatgen103 v1.03 (text extract, not in the corpus) | not hashed | `BS_jmpBoot` offset 0 size 3 with forms `EB ?? 90` and `E9 ?? ??`; `BS_OEMName` offset 3 size 8; `BPB_BytsPerSec` offset 11 |
+| fatgen103 v1.03 (text extract, not in the corpus) | `b17d66c796d9cd3070adf4ccbc00add5a8b6b6f5491fe8ea949df778fce60172` (the `.doc`, hashed 2026-12-13; the extract is not hashed) | `BS_jmpBoot` offset 0 size 3 with forms `EB ?? 90` and `E9 ?? ??`; `BS_OEMName` offset 3 size 8; `BPB_BytsPerSec` offset 11 |
 
 ### UAPI version order and sorting (2026-12-12, for `bls.sort`)
 
@@ -186,6 +187,10 @@ Fetched with `curl` into `D:\temp\claude\bootkit-research\raw\recheck\` (outside
 | `.../bcd/bcdobject` (42,657) | `734954fd5a3aa000506ceb5f83ff2e2fb80e0f069ca0aaf31b933c760e411f77` | `Id` (GUID string), `Type`: upper 4 bits 1 application (image type bits 20-23, application type bits 0-19, 1 firmware boot manager to 0xA generic) or 2 inherited. **No well-known GUID** such as {bootmgr} is printed |
 | `.../bcd/bcddeviceelement`, `bcddevicedata` (36,267; 38,288) | `698b829ff497d4bd2f2c60a10e4bf403967295ffb45530c7863e734e1e26fafe`; `fae3da91028bc67281b755fe3e1aaea8d3b46fd8c64ee4e703a334bd43beef1c` | `DeviceType` 1 boot, 2 partition, 3 file, 4 ramdisk, 5 unknown, 6 qualified partition, 7 unused, 8 locate; `AdditionalOptions` |
 | `.../bcd/bcddevicepartitiondata`, `bcddevicefiledata`, `bcddevicequalifiedpartitiondata`, `bcddevicelocatedata`, `bcddeviceunknowndata` | `517ff400030e15f621e230bb7d5dff6b620e3eb6f480bd930891321351070bb8`; `0f14b24cdb473a55e3e749b428a5d3cf4758def6dabcd434428916e87e8b6dd5`; `7e0d89b83793bd279097c02cdb5bf6a5455ea7f7a8fc187fefb256147dbcbe8d`; `241d3584c3b287114b91e6031cfda5183698b23f4344d52bf39c7771c1dae7d8`; `1f934f19afa8871f5e636d371c8e195786350f3511317c36ed4b9abca1f25dce` | member names only (`Path`, `Parent`, `PartitionStyle` 0 MBR and 1 GPT, `DiskSignature`, `PartitionIdentifier`, `Type`, `Data`) |
+| `.../bcd/bcd-classes`, `bcd-enumerations` (37,695; 35,983) | `794b06ea42c661aa9673341fa1d3841a19d8028e1f5e401f99dd7fcd294f93d4`; `470514178a16a356b714f209576f56e4a96cc680116514cc990a2d7b5b9ee705` | index pages of classes and enumerations |
+| `.../bcd/bcdelement`, `bcdobjectlistelement` (38,550; 36,430) | `def05e5246ac2bfa08e991d628a6eb90412ecb0fc4cf39698ce35e8cf212ac3f`; `24a1c8769754ebbb37ff71d5314707971c162d270096a56d0cea16403ce16de8` | class pages; hash added by the 2026-12-13 audit |
+| `.../bcd/bcdlibrary-debuggertype`, `bcdlibrary-safeboot`, `bcdosloader-nxpolicy`, `bcdosloader-paepolicy` (36,437; 36,640; 36,643; 36,440) | `ff39828d148ad44bb8b8b63f910754a881f5fc04fc4951560bc8f4735a8c9c0c`; `3ec8b86bc7f8f5447a64e7944d4ddf60d76b984967ab19cf8448ae5767bd5dc5`; `138eb830e4c8c8dcef450d107be610bd8bceb313cd69fd1e8e1970dd529d637e`; `959c6f1dba10c06f50e3d8ff555ed8bb1464a535833b0167333e7048cff1ca27` | value enumerations; hash added by the 2026-12-13 audit |
+| `.../bcd/` itself, `bcddevicefile`, `bcdresumeloaderelementtypes` (17,589 each) | `faf51faf6c1b96c1cd685c3751d374ee6d63c13a64cc43c360a34bfbb0b4cad8` | **404 pages**: nothing read; no row cites them |
 
 The WMI pages contradict themselves in places, so a format class must come from the identifier's bits and be checked against a real store: names against the format nibble in `BcdDeviceInteger_SdiDevice` 0x31000003 (device), `..._SdiPath` 0x32000004 (string), `..._RamdiskTftpBlockSize` 0x36000007 and `..._RamdiskTftpWindowSize` 0x36000008 (boolean nibble, text says integer), `BcdOSLoaderBoolean_ProcessorConfigurationFlags` 0x25000063 (integer), `BcdOSLoaderInteger_UseFirmwarePciSettings` 0x26000070 (boolean); text against nibble in `BcdOSLoaderInteger_MsiPolicy` 0x25000071 (says boolean) and `BcdLibraryIntegerList_AllowedInMemorySettings` 0x17000077 (says integer).
 
