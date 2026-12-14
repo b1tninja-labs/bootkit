@@ -32,7 +32,7 @@ source in M0 before it becomes a row:
 
 `bootkit` is free on crates.io and PyPI and under the org, and in `D:\code`. It exists on npm, which this project does
 not publish to. A word with another meaning in malware writing; the crate's README must say it examines and never
-installs. Trademarks not checked. `publish = false` stays.
+installs. Trademarks not checked. `publish = false` was removed on 2026-12-05 (owner decision) and 0.1.0 published.
 
 ## Ladder
 
