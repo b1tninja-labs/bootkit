@@ -29,6 +29,10 @@
   the letters or numbers are compared (`1~_` is above `1~`, `-_5` below `-3`). The menu order compares
   file names without the boot counter and then by the counters; `SortEntry::new` takes the last value of
   a repeated key; `parse_boot_count` reads no counter above `i32::MAX`.
+- `bls::Entry::parse` and `loader::parse` read CRLF, tab-separated and indented lines as systemd-boot
+  does: CR ends a line, a tab separates, white space before the key is dropped and nothing after a NUL byte
+  is read. `loader::parse` also removes trailing white space and one pair of quotes around a value; entry
+  values stay literal, as the Boot Loader Specification says.
 - `ROADMAP.md` (45 rows, 30 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.

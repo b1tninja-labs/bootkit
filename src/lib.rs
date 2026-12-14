@@ -6,6 +6,7 @@ extern crate alloc;
 pub mod bls;
 pub mod eltorito;
 pub mod grub;
+mod lines;
 pub mod loader;
 pub mod mbr;
 pub mod sbat;

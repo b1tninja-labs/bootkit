@@ -178,7 +178,19 @@ Fetched with `curl` from `https://raw.githubusercontent.com/systemd/systemd/6de7
 
 **Observed**, not only read: `systemd-analyze compare-versions` of systemd 262 (262.2-1-arch, x86-64) on 38,281 pairs (all pairs of strings up to two characters of `01aB-.~^_`, and 30,000 pseudo-random pairs up to six). It prints `a < 0`, `1. < 1.0`, `1~~ > 1~`, `-_B < -B < -0B`, `-_5 < -3`, `1~_ > 1~`, and `1~é < 1~` (signed `char`; systemd-boot's 16-bit characters are unsigned). Where it disagrees with `version::compare`, one of the two differences in `src/version.rs` accounts for it (non-ASCII pairs not among the 38,281). The boot-loader sort itself was **not run**: it is read from source.
 
-Parser differences seen in passing and not changed here (`bls.type1.parse`): systemd-boot also separates key and value with a tab, trims trailing white space, ends lines at a carriage return and unquotes a quoted value.
+The parser differences seen in passing here are settled in the next section.
+
+### How systemd-boot splits lines (2026-12-13, for `bls.type1.parse` and `loaderconf.parse`)
+
+Fetched with `curl` from `https://raw.githubusercontent.com/systemd/systemd/v262/` into `D:\temp\claude\bootkit-research\bls-lines\fetched\`, outside the repository; behaviour only, as above.
+
+| Path (bytes) | sha256 | Behaviour read |
+|---|---|---|
+| `src/boot/efi-string.c` (42,290) | `b3ef9d99e4b739a52c7a15beb5db52d7c9700e46d2aae261a26f4b1c411259a9` | `line_get_key_value` (the same text as in the copy above): a line ends at LF, CR or the first NUL, which ends the file; spaces and tabs are removed at both ends; a line then starting with `#` is skipped; the key ends at the first space or tab and the run of them is skipped; a line without one is dropped; if the value starts with `"` or `'` and the line ends with the same character, both are removed (a lone quote leaves an empty value); nothing is escaped |
+| `src/boot/boot.c` (153,842) | `9355139e32ad929344a26c3bbbea86c888f60f4209bacd3a425329a3fbfac5cb` | `loader.conf` and Type #1 entry files are both split by `line_get_key_value` with space and tab as separators, nothing done to the text first |
+| `man/loader.conf.xml` (24,224) | `9851991d2ee9e187e4563cc19160751a7e2c49f2f50f10574e8763c3d94f7db9` | the same sentences on the file format as the copy of 2026-12-05: lines separated by line feed, option name, whitespace, value. **Not stated:** carriage return, which characters are whitespace, white space at either end, quotes |
+
+The Boot Loader Specification was fetched again (`main`, 41,470 bytes, the sha256 recorded above): "lines separated by a single newline character", the key "separated by one or more spaces from the value", "The rest of the line contains the value, a literal string". **Not stated:** what a reader does with a carriage return, a tab, white space before the key or a NUL byte. So those follow systemd-boot in `src/bls.rs`; trailing white space and quotes are part of "the rest of the line" and "a literal string", so there the specification is kept. `loader.conf(5)` says neither, so `src/loader.rs` follows systemd-boot in all of it. Both keep a line with no value, which systemd-boot drops.
 
 ### Third raw re-read (2026-12-13 UTC, `src.recheck`)
 

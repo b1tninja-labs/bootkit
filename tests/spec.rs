@@ -17,6 +17,7 @@ const WEB: &[(&str, &str)] = &[
     ("systemd-boot(7)", "man/systemd-boot.xml"),
     ("systemd-stub(7)", "man/systemd-stub.xml"),
     ("src/boot/", "src/boot/boot.c"),
+    ("line_get_key_value", "src/boot/efi-string.c"),
     ("strverscmp_improved", "src/fundamental/string-util.c"),
     ("boot_entry_compare", "src/boot/boot.c"),
     ("GRUB manual", "GRUB manual, URL"),

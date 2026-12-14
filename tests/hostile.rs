@@ -50,6 +50,11 @@ fn hostile_truncate() {
         let r = bootkit::mbr::boot_code(&sector[..n]);
         assert_eq!(r.is_ok(), n >= 512, "only a full sector is accepted");
     }
+    let quoted = "\t\"a\u{e9}\" \r\n'\u{e9}\t'\u{e9}'\r\0".as_bytes();
+    for n in 0..=quoted.len() {
+        let _ = bootkit::loader::parse(&quoted[..n]);
+        let _ = bootkit::bls::Entry::parse(&quoted[..n]);
+    }
     for n in 0..=name.len() {
         let _ = bootkit::bls::parse_boot_count(&name[..n]);
     }
@@ -159,6 +164,17 @@ fn hostile_text() {
     let opts = "timeout 4294967295\n".repeat(N);
     sized("loader", &loader::parse(opts.as_bytes()).unwrap(), N);
 
+    let quotes = format!("default {}", "\"".repeat(N));
+    assert_eq!(
+        loader::parse(quotes.as_bytes()).unwrap()[0].value.len(),
+        N - 2
+    );
+    for part in ["\r", "\t", " ", "\r\n\t#\r"] {
+        let text = part.repeat(N);
+        assert_eq!(loader::parse(text.as_bytes()).unwrap().len(), 0);
+        let entry = bls::Entry::parse(text.as_bytes()).unwrap();
+        assert_eq!(entry.pairs().len(), 0);
+    }
     let words = format!("menuentry t {{\nx{}\n}}\n", " a".repeat(N));
     let cfg = grub::scan(words.as_bytes()).unwrap();
     sized("grub entries", &cfg.entries, 1);

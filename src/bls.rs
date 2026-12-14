@@ -1,16 +1,31 @@
 //! Boot Loader Specification Type #1 entries and boot-counting file names.
 //!
 //! Source: UAPI group Boot Loader Specification, read raw 2026-12-05 (`docs/sources.md`).
-//! A Type #1 entry is a UTF-8 text file; lines starting with `#` are comments; the first word of
-//! a line is the key, separated by one or more spaces from the value, which is the rest of the
-//! line.
+//! A Type #1 entry is a UTF-8 text file; lines are separated by a single newline; lines starting
+//! with `#` are comments; the first word of a line is the key, separated by one or more spaces
+//! from the value, which is the rest of the line, a literal string.
 //!
 //! An entry that names a kernel or a unified kernel image is **reported as naming one**; the
 //! image itself is not read here (that is `vmlinuxkit`).
 //!
-//! Policies this module adds (the specification does not state them): blank lines are skipped, a
-//! line with no space is a key with an empty value, only the space character separates key from
-//! value, and a trailing carriage return stays in the value.
+//! Where the specification says nothing, a line is read as systemd-boot reads it
+//! (`docs/sources.md`):
+//!
+//! - A carriage return ends a line as a line feed does, so CRLF files read like LF files, and a
+//!   bare CR starts a new line.
+//! - A tab separates like a space, alone or in a run with spaces.
+//! - Spaces and tabs before the key are dropped, so an indented `#` line is a comment.
+//! - Empty lines are skipped, and nothing after the first NUL byte is read (the whole file must
+//!   still be UTF-8).
+//!
+//! systemd-boot drops a line with no value. This module keeps it, as a key with an empty value,
+//! so that the line is reported.
+//!
+//! Where systemd-boot differs from what the specification does say, "the rest of the line
+//! contains the value, a literal string", the specification is kept:
+//!
+//! - systemd-boot removes spaces and tabs at the end of a line; here they stay in the value.
+//! - systemd-boot removes one pair of `"` or `'` around a value; here the quotes stay.
 //!
 //! [`compare_entries`] is the order of the specification's "Sorting" section (read raw again
 //! 2026-12-12). Readings it takes where the text is open:
@@ -39,12 +54,16 @@
 //! - It compares `sort-key` and `machine-id` as UTF-16, not as UTF-8 bytes, and drops characters
 //!   outside the Basic Multilingual Plane from every value.
 //! - It tells an empty `machine-id` from an absent one.
+//! - It sorts by the values without trailing spaces, tabs and surrounding quotes, which stay in
+//!   a [`SortEntry`]: `sort-key "a"` is not the sort key `a` here. [`version::compare`] mostly
+//!   skips those characters, but not behind a `~`: a version `1~` followed by a space is above
+//!   `1~`.
 //! - Its version order differs as [`version`] describes.
 //!
 //! It also lists the lower `profile` first among entries of one multi-profile UKI. The sorting
 //! rules do not name the profile and [`SortEntry`] has none: pass such entries in profile order.
 
-use crate::version;
+use crate::{lines, version};
 use alloc::vec::Vec;
 use core::cmp::{Ordering, Reverse};
 /// Why an entry file was rejected.
@@ -146,16 +165,7 @@ impl<'a> Entry<'a> {
     /// [`BlsError::NotUtf8`] when `data` is not UTF-8.
     pub fn parse(data: &'a [u8]) -> Result<Self, BlsError> {
         let text = core::str::from_utf8(data).map_err(|_| BlsError::NotUtf8)?;
-        let mut pairs = Vec::new();
-        for line in text.split('\n') {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            match line.split_once(' ') {
-                Some((key, rest)) => pairs.push((key, rest.trim_start_matches(' '))),
-                None => pairs.push((line, "")),
-            }
-        }
+        let pairs = lines::lines(text).map(lines::fields).collect();
         Ok(Self { pairs })
     }
 

@@ -7,12 +7,19 @@
 //!
 //! Source: systemd `loader.conf(5)`, raw `man/loader.conf.xml` read 2026-12-05 (`docs/sources.md`):
 //! UTF-8, lines separated by line feed, empty lines and lines starting with `#` ignored, every other
-//! line is an option name, whitespace, and the option value. Value grammars (booleans, `timeout`,
-//! `console-mode`, ...) are **not** interpreted here; values are returned as written.
+//! line is an option name, whitespace, and the option value. [`parse`] does not apply the value
+//! grammars (booleans, `timeout`, `console-mode`, ...); [`interpret`] does.
 //!
-//! Policy not in the source: whitespace is the space or tab character; a line with no whitespace is a
-//! name with an empty value.
+//! What the manual does not say is read as systemd-boot reads it (`docs/sources.md`): a carriage
+//! return also ends a line; whitespace is the space or tab character, and it is dropped before the
+//! name and at the end of the line; one pair of `"` or `'` around a value is removed (nothing inside
+//! is escaped, and a value that is a single quote character becomes empty); nothing after the first
+//! NUL byte is read. These are the rules of [`crate::bls`] except at the end of a value, where
+//! the Boot Loader Specification says the value is literal and this manual says nothing.
+//!
+//! systemd-boot drops a line with no value. [`parse`] keeps it, as a name with an empty value.
 
+use crate::lines;
 use alloc::vec::Vec;
 
 /// Options `loader.conf(5)` lists.
@@ -45,7 +52,7 @@ pub enum LoaderError {
 pub struct Option_<'a> {
     /// The option name as written.
     pub name: &'a str,
-    /// The value as written, leading whitespace removed.
+    /// The value, without the white space around it and one pair of surrounding quotes.
     pub value: &'a str,
     /// True when `name` is one `loader.conf(5)` lists.
     pub known: bool,
@@ -58,22 +65,27 @@ pub struct Option_<'a> {
 /// [`LoaderError::NotUtf8`] when `data` is not UTF-8.
 pub fn parse(data: &[u8]) -> Result<Vec<Option_<'_>>, LoaderError> {
     let text = core::str::from_utf8(data).map_err(|_| LoaderError::NotUtf8)?;
-    let mut out = Vec::new();
-    for line in text.split('\n') {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+    Ok(lines::lines(text)
+        .map(|line| {
+            let (name, value) = lines::fields(line.trim_end_matches(lines::BLANK));
+            Option_ {
+                name,
+                value: unquote(value),
+                known: KNOWN_OPTIONS.contains(&name),
+            }
+        })
+        .collect())
+}
+
+/// `value` without its first and last character when both are the same quote.
+fn unquote(value: &str) -> &str {
+    match value.chars().next() {
+        Some(quote @ ('"' | '\'')) if value.ends_with(quote) => {
+            // A lone quote is both the first and the last character: the range is empty.
+            value.get(1..value.len() - 1).unwrap_or("")
         }
-        let (name, value) = match line.find([' ', '\t']) {
-            Some(i) => (&line[..i], line[i..].trim_start_matches([' ', '\t'])),
-            None => (line, ""),
-        };
-        out.push(Option_ {
-            name,
-            value,
-            known: KNOWN_OPTIONS.contains(&name),
-        });
+        _ => value,
     }
-    Ok(out)
 }
 
 /// A value read according to the option's grammar in `loader.conf(5)`.

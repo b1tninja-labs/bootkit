@@ -32,6 +32,81 @@ fn bls_type1_parse() {
 }
 
 #[test]
+fn bls_type1_lines() {
+    let pairs = |text: &'static [u8]| Entry::parse(text).unwrap().pairs().to_vec();
+    let want = [("title", "t"), ("linux", "/k")];
+    // a carriage return ends a line, before a line feed or alone
+    assert_eq!(pairs(b"title t\r\nlinux /k\r\n"), want, "CRLF");
+    assert_eq!(pairs(b"title t\rlinux /k\r"), want, "bare CR");
+    assert_eq!(pairs(b"\r\n\r\r\ntitle t\n\rlinux /k"), want, "empty lines");
+    // tabs separate, alone or mixed with spaces
+    assert_eq!(pairs(b"title\tt\nlinux \t \t/k\n"), want, "tabs");
+    // spaces and tabs before the key are dropped, and a comment may be indented
+    assert_eq!(pairs(b"  title t\n \t# linux /no\n\tlinux /k\n   \n"), want);
+    // nothing after a NUL byte, which does not excuse the bytes there from being UTF-8
+    assert_eq!(pairs(b"title t\nlinux /k\0 x\nefi /no\n"), want);
+    assert_eq!(Entry::parse(b"title t\0\xFF"), Err(BlsError::NotUtf8));
+    // other white space is part of a word
+    assert_eq!(
+        pairs("a\u{a0}b c\u{c}d\u{2028}e\n".as_bytes()),
+        [("a\u{a0}b", "c\u{c}d\u{2028}e")]
+    );
+    // the value is literal: the end of the line and quotes stay, unlike in systemd-boot
+    assert_eq!(
+        pairs(b"title \"t\" \t\r\nlinux '/k'\nflag \t\n"),
+        [("title", "\"t\" \t"), ("linux", "'/k'"), ("flag", "")]
+    );
+    // so the sort fields of a CRLF file are those of the LF file
+    let crlf = Entry::parse(b"sort-key\tfedora\r\nversion 9\r\nmachine-id 6a\r\n").unwrap();
+    assert_eq!(
+        SortEntry::new("f.conf", &crlf),
+        entry("f.conf", Some("fedora"), Some("6a"), Some("9"))
+    );
+    // a kept trailing space can reach the version order, as the module says
+    assert_eq!(compare("1~ ", "1~"), Greater);
+}
+
+#[test]
+fn loaderconf_lines() {
+    let options = |text: &'static [u8]| -> Vec<(&str, &str)> {
+        let v = loader::parse(text).unwrap();
+        v.iter().map(|o| (o.name, o.value)).collect()
+    };
+    let want = [("timeout", "5"), ("editor", "no")];
+    assert_eq!(options(b"timeout 5\r\neditor no\r\n"), want, "CRLF");
+    assert_eq!(options(b"timeout 5\reditor no"), want, "bare CR");
+    assert_eq!(
+        options(b"  timeout\t \t5 \t\n \t# beep on\n\teditor no\t\0beep on\n"),
+        want
+    );
+    assert_eq!(options(b"beep \t\n"), [("beep", "")]);
+    // one pair of matching quotes around the whole value, after the line is trimmed
+    for (written, value) in [
+        ("\"a b\"", "a b"),
+        ("'a'", "a"),
+        ("\" a \"", " a "),
+        ("\"a\"  ", "a"),
+        ("\"\"a\"\"", "\"a\""),
+        ("\"a\" \"b\"", "a\" \"b"),
+        ("\"\"", ""),
+        ("\"", ""),
+        ("'", ""),
+        ("\"a'", "\"a'"),
+        ("\"a", "\"a"),
+        ("a\"", "a\""),
+        ("a \"b\"", "a \"b\""),
+        ("\"\u{e9}\"", "\u{e9}"),
+    ] {
+        let text = format!("default {written}\r\n");
+        let v = loader::parse(text.as_bytes()).unwrap();
+        assert_eq!(v[0].value, value, "{written:?}");
+    }
+    let v = loader::parse(b"\"beep\" on\ntimeout '5'\r\n").unwrap();
+    assert!(!v[0].known, "the name is not unquoted");
+    assert_eq!(loader::interpret(&v[1]), loader::Interpreted::Number(5));
+}
+
+#[test]
 fn bls_type1_names_image() {
     let e = Entry::parse(
         b"title t\nlinux /k\nefi /e.efi\nuki /u.efi\nuki-url http://h/x.efi\ninitrd /i\n",
