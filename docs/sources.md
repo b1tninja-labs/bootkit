@@ -158,10 +158,25 @@ Fetched with `curl`; the Markdown sources were read whole (version format) or in
 
 | Source | sha256 of the fetched bytes | Confirmed |
 |---|---|---|
-| `https://raw.githubusercontent.com/uapi-group/specifications/main/specs/version_format_specification.md` (UAPI.10 version 1.0, 6,493 bytes) | `4af6de333a2136c25df01d8ea8912302bededf5c25c5f1f641f92399ef48dc11` | the character set, the eight comparison steps and the examples, all of which are in `tests/bls.rs::bls_sort_versions`. **Open:** where to go after a step skips `~`, `-`, `^` or `.`; read literally, separators behind the mark are not skipped and the result is not transitive (`-_B`, `-B`, `-0B`): the reading taken is in `src/version.rs` |
+| `https://raw.githubusercontent.com/uapi-group/specifications/main/specs/version_format_specification.md` (UAPI.10 version 1.0, 6,493 bytes) | `4af6de333a2136c25df01d8ea8912302bededf5c25c5f1f641f92399ef48dc11` | the character set, the eight comparison steps and the examples, all of which are in `tests/bls.rs::bls_sort_versions`. **Open:** where to go after a step skips `~`, `-`, `^` or `.`; read literally, separators behind the mark are not skipped and the result is not transitive (`-_B`, `-B`, `-0B`): the reading taken is in `src/version.rs` (compared with systemd below) |
 | `https://raw.githubusercontent.com/uapi-group/specifications/main/specs/boot_loader_specification.md` (41,470 bytes) | `9f75843d3d964db3a9fab80ccd7e1b65f82b23b8ab15a8bc5df2910b3007f46f` | "Sorting" (four rules and three notes), "Alphanumerical Order", "Version Order". **Not stated:** how an absent `version` compares, whether an empty `sort-key` is set: policy in `src/bls.rs` |
 
 The rendered page of the first, `https://uapi-group.org/specifications/specs/version_format_specification/` (17,468 bytes, sha256 `a5c8852dca986d41a4ac6ed58b5b031fe6024bffc26b787a21c008ac8ecfec0b`), was fetched too and not used.
+
+### systemd's version order and menu sort (2026-12-14 UTC, for `bls.sort`)
+
+Fetched with `curl` from `https://raw.githubusercontent.com/systemd/systemd/6de7e5a4f18affd691cad1cca068fbabfdd83ca0/` (`main` at the time) into `D:\temp\claude\bootkit-research\raw\sdver\`, outside the repository. systemd is LGPL-2.1-or-later and this crate is Apache-2.0: the files were read for **behaviour only**; no code is copied or translated, and none is in the repository.
+
+| Path (bytes) | sha256 | Behaviour read |
+|---|---|---|
+| `src/fundamental/string-util.c` (7,802) | `dd89e840f7c5f17273291f83aa10aafae0d285fecb6fb075654409691259399f` | `strverscmp_improved`: after a `~`, `-`, `^` or `.` both strings carry, separators are not skipped; a string with a run of digits is above one without, before zeros are stripped; at the end of a string the next character's value decides |
+| `src/fundamental/string-util.h` (5,056) | `b7d110dfe798bcdbcd1f5ff323b2638298d3ba83d2297fff860aa236a209dc27` | digits and letters are ASCII only |
+| `src/boot/boot.c` (166,402, same bytes as the 2026-12-12 copy) | `aeabe44741b3d4072bd310050e7f098a0354bb067f37bc354516bea12f941bcb` | menu order: no tries left last; with a sort key before without; sort key, machine id, version (absent is empty), profile; then the id (file name lower-cased, counter removed, suffix kept) in decreasing version order; profile; then, when both are counted, more tries left and fewer tries done. A counter above `INT_MAX` leaves the name uncounted; the last `+` starts the counter; the suffix is matched without case. A repeated key keeps the last value |
+| `src/boot/efi-string.c` (44,041) | `5c6e13f804cc52ee448d98c4fe257e845de1dc52086c9a7cb02741371d13af55` | lines are trimmed of spaces and tabs, a line with no value is dropped, a value in quotes is unquoted; UTF-8 is converted to UCS-2, dropping characters outside the Basic Multilingual Plane |
+
+**Observed**, not only read: `systemd-analyze compare-versions` of systemd 262 (262.2-1-arch, x86-64) on 38,281 pairs (all pairs of strings up to two characters of `01aB-.~^_`, and 30,000 pseudo-random pairs up to six). It prints `a < 0`, `1. < 1.0`, `1~~ > 1~`, `-_B < -B < -0B`, `-_5 < -3`, `1~_ > 1~`, and `1~é < 1~` (signed `char`; systemd-boot's 16-bit characters are unsigned). Where it disagrees with `version::compare`, one of the two differences in `src/version.rs` accounts for it (non-ASCII pairs not among the 38,281). The boot-loader sort itself was **not run**: it is read from source.
+
+Parser differences seen in passing and not changed here (`bls.type1.parse`): systemd-boot also separates key and value with a tab, trims trailing white space, ends lines at a carriage return and unquotes a quoted value.
 
 ### Third raw re-read (2026-12-13 UTC, `src.recheck`)
 

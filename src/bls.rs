@@ -19,15 +19,34 @@
 //!   unspecified strings alike.
 //! - An absent `version` is compared as the empty version string; the text says how an absent
 //!   `machine-id` compares but not an absent `version`.
-//! - "The suffix removed" from the file name is `.conf` or `.efi`. The boot counter stays, as the
-//!   section's last note says it need not be removed.
-//! - A name is "bad" only when [`parse_boot_count`] reads it: a counter too large for a `u32`
-//!   leaves the entry uncounted.
+//! - "The suffix removed" from the file name is `.conf` or `.efi`. The boot counter is removed
+//!   too: the section's last note makes that optional, and systemd-boot removes it.
+//! - Names equal after that are ordered by the counters: no counter first, then more tries left,
+//!   then fewer tries done. systemd-boot does the same between two counted names. Between a
+//!   counted and an uncounted one it calls them equal, which is not transitive with three such
+//!   names, so putting the uncounted one first is this module's choice.
+//! - A repeated `sort-key`, `machine-id` or `version` counts with its last value, and a line with
+//!   no value does not count, as in systemd-boot.
+//! - A name is "bad" only when [`parse_boot_count`] reads it: a counter above `i32::MAX`,
+//!   systemd-boot's limit, leaves the entry uncounted.
 //! - Entries the rules do not tell apart compare equal; a stable sort keeps the caller's order.
+//!
+//! Where systemd-boot orders differently and the specification is kept (`docs/sources.md`):
+//!
+//! - It compares the file name lower-cased and **with** its suffix, so it lists `x.conf` above
+//!   `x-1.conf` and `x^1.conf`, and `x.efi` above `x.conf`. It also reads the suffix of a counted
+//!   name in any case; [`parse_boot_count`] wants `.conf` or `.efi` as written.
+//! - It compares `sort-key` and `machine-id` as UTF-16, not as UTF-8 bytes, and drops characters
+//!   outside the Basic Multilingual Plane from every value.
+//! - It tells an empty `machine-id` from an absent one.
+//! - Its version order differs as [`version`] describes.
+//!
+//! It also lists the lower `profile` first among entries of one multi-profile UKI. The sorting
+//! rules do not name the profile and [`SortEntry`] has none: pass such entries in profile order.
 
 use crate::version;
 use alloc::vec::Vec;
-use core::cmp::Ordering;
+use core::cmp::{Ordering, Reverse};
 /// Why an entry file was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlsError {
@@ -212,7 +231,7 @@ impl BootCount {
 ///
 /// The name must end in `.conf` or `.efi`; immediately before that suffix comes `+` and digits,
 /// optionally followed by `-` and digits. Returns `None` when the name does not match, or a
-/// counter does not fit a `u32`.
+/// counter is above `i32::MAX`: the specification sets no limit and systemd-boot reads no more.
 #[must_use]
 pub fn parse_boot_count(file_name: &str) -> Option<BootCount> {
     let stem = file_name
@@ -228,9 +247,10 @@ pub fn parse_boot_count(file_name: &str) -> Option<BootCount> {
     if !digits(left) || done.is_some_and(|d| !digits(d)) {
         return None;
     }
+    let number = |s: &str| s.parse().ok().filter(|&n: &u32| i32::try_from(n).is_ok());
     Some(BootCount {
-        tries_left: left.parse().ok()?,
-        tries_done: done.map_or(Ok(0), str::parse).ok()?,
+        tries_left: number(left)?,
+        tries_done: done.map_or(Some(0), number)?,
         has_tries_done: done.is_some(),
     })
 }
@@ -249,14 +269,16 @@ pub struct SortEntry<'a> {
 }
 
 impl<'a> SortEntry<'a> {
-    /// The sort fields of a Type #1 entry; a repeated key counts with its first value.
+    /// The sort fields of a Type #1 entry; a repeated key counts with its last value, and a
+    /// line with no value does not count.
     #[must_use]
     pub fn new(file_name: &'a str, entry: &Entry<'a>) -> Self {
+        let last = |key| entry.all(key).filter(|v| !v.is_empty()).last();
         Self {
             file_name,
-            sort_key: entry.get("sort-key"),
-            machine_id: entry.get("machine-id"),
-            version: entry.get("version"),
+            sort_key: last("sort-key"),
+            machine_id: last("machine-id"),
+            version: last("version"),
         }
     }
 }
@@ -266,7 +288,8 @@ impl<'a> SortEntry<'a> {
 /// Entries that are not bad come first. Then, when both have a `sort-key`: `sort-key` and
 /// `machine-id` increasing by bytes, and `version` decreasing by [`version::compare`]. An entry
 /// with a `sort-key` comes before one without. What is still equal is ordered by file name without
-/// its suffix, decreasing by [`version::compare`].
+/// its suffix and boot counter, decreasing by [`version::compare`], and then by the counters: none
+/// first, then more tries left, then fewer tries done.
 #[must_use]
 pub fn compare_entries(a: &SortEntry<'_>, b: &SortEntry<'_>) -> Ordering {
     let bad = |e: &SortEntry<'_>| parse_boot_count(e.file_name).is_some_and(|c| c.is_bad());
@@ -288,11 +311,23 @@ pub fn compare_entries(a: &SortEntry<'_>, b: &SortEntry<'_>) -> Ordering {
             }
         })
         .then_with(|| version::compare(stem(b.file_name), stem(a.file_name)))
+        .then_with(|| {
+            // `None`, no counter, is below any `Some`.
+            let counters = |e: &SortEntry<'_>| {
+                parse_boot_count(e.file_name).map(|c| (Reverse(c.tries_left), c.tries_done))
+            };
+            counters(a).cmp(&counters(b))
+        })
 }
 
+/// The file name without its suffix and, when it is counted, without the boot counter.
 fn stem(file_name: &str) -> &str {
-    file_name
+    let stem = file_name
         .strip_suffix(".conf")
         .or_else(|| file_name.strip_suffix(".efi"))
-        .unwrap_or(file_name)
+        .unwrap_or(file_name);
+    match parse_boot_count(file_name) {
+        Some(_) => stem.rsplit_once('+').map_or(stem, |(name, _)| name),
+        None => stem,
+    }
 }

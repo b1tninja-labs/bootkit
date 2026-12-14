@@ -23,6 +23,10 @@
 - `grub::scan`: a `menuentry` with no `{` no longer takes a later command's block, the separate
   value of `--users` is not read as the title, and a backslash at the end of the text adds no word. A `submenu` now records the commands
   directly in it.
+- Both checked against systemd's behaviour. A separator behind a `~`, `-`, `^` or `.` now counts until
+  the letters or numbers are compared (`1~_` is above `1~`, `-_5` below `-3`). The menu order compares
+  file names without the boot counter and then by the counters; `SortEntry::new` takes the last value of
+  a repeated key; `parse_boot_count` reads no counter above `i32::MAX`.
 - `ROADMAP.md` (45 rows, 29 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.

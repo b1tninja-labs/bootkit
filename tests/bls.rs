@@ -105,6 +105,13 @@ fn bls_counting() {
     assert_eq!(parse_boot_count("a+3-.conf"), None);
     assert_eq!(parse_boot_count("a+3.1.conf"), None);
     assert_eq!(parse_boot_count("a+99999999999.conf"), None);
+    // systemd-boot's limit, for either counter
+    assert_eq!(
+        parse_boot_count("a+2147483647.conf").unwrap().tries_left,
+        2_147_483_647
+    );
+    assert_eq!(parse_boot_count("a+2147483648.conf"), None);
+    assert_eq!(parse_boot_count("a+1-2147483648.conf"), None);
 }
 
 #[test]
@@ -172,6 +179,27 @@ fn bls_sort_versions() {
     assert_eq!(compare("1^", "1"), Greater);
     assert_eq!(compare("-_B", "-B"), Equal, "a separator behind a mark");
     assert_eq!(compare("^-", "^."), Greater, "steps 5 and 6 follow in turn");
+    assert_eq!(
+        compare("-_B", "-0B"),
+        Equal,
+        "what makes the line above equal"
+    );
+    // A separator behind a mark counts until step 8, as in systemd.
+    assert_eq!(compare("1~_", "1~"), Greater, "step 3 sees the separator");
+    assert_eq!(compare("1~é", "1~"), Greater, "and any non-ASCII byte");
+    assert_eq!(
+        compare("-_^", "-^"),
+        Greater,
+        "step 5 does not see the caret"
+    );
+    assert_eq!(compare("-_5", "-3"), Less, "an empty number against 3");
+    assert_eq!(compare("-_C", "-B"), Greater, "an empty number, then C");
+    assert_eq!(compare("-B", "-_C"), Less, "on either side");
+    assert_eq!(compare("-_5", "-b"), Greater, "an empty number, then 5");
+    assert_eq!(compare("~_1", "~B"), Greater, "as ~_1 against ~0B");
+    // systemd puts digits above no digits; step 7 says an empty number is 0.
+    assert_eq!(compare("1.", "1.0"), Equal);
+    assert_eq!(compare("-B", "-0B"), Equal);
 }
 
 #[test]
@@ -256,8 +284,8 @@ fn bls_sort() {
         plain("l.efi"),
         // bad entries last, under the same rules, however good their keys
         keyed("y+0.conf", "alpha", None, Some("99")),
-        plain("x+0-10.conf"),
         plain("x+0-2.conf"),
+        plain("x+0-10.conf"),
     ];
     for (i, a) in menu.iter().enumerate() {
         for (j, b) in menu.iter().enumerate() {
@@ -265,23 +293,46 @@ fn bls_sort() {
         }
     }
 
+    // One name, different counters: none, then more tries left, then fewer tries done. The
+    // counter is not part of the name, so none of these moves past `k-1`.
+    let counted = [
+        "k-1.conf",
+        "k.conf",
+        "k+5.conf",
+        "k+3.conf",
+        "k+3-1.conf",
+        "k+3-2.conf",
+    ];
+    for (i, a) in counted.iter().enumerate() {
+        for (j, b) in counted.iter().enumerate() {
+            assert_eq!(compare_entries(&plain(a), &plain(b)), i.cmp(&j), "{a} {b}");
+        }
+    }
+
     // What the rules do not tell apart is equal.
+    assert_eq!(compare_entries(&plain("a_1.conf"), &plain("a1.efi")), Equal);
+    assert_eq!(compare_entries(&plain("a.conf"), &plain("a.efi")), Equal);
     assert_eq!(
-        compare_entries(&plain("a_1.conf"), &plain("a+1.efi")),
+        compare_entries(&plain("a+3.conf"), &plain("a+03-0.efi")),
         Equal
     );
-    // A counter that does not fit a u32 is not read, so the entry is not bad.
+    // A counter above i32::MAX is not read, so the entry is not bad.
     assert_eq!(
-        compare_entries(&plain("b+0-99999999999.conf"), &plain("a.conf")),
+        compare_entries(&plain("b+0-2147483648.conf"), &plain("a.conf")),
         Less
     );
+    assert_eq!(
+        compare_entries(&plain("b+0-2147483647.conf"), &plain("a.conf")),
+        Greater
+    );
 
-    let parsed =
-        Entry::parse(b"sort-key fedora\nmachine-id 6a98\nversion 3.8\nversion 9\nlinux /k\n")
-            .unwrap();
+    let parsed = Entry::parse(
+        b"sort-key fedora\nmachine-id 6a98\nversion 3.8\nversion 9\nversion \nlinux /k\n",
+    )
+    .unwrap();
     assert_eq!(
         SortEntry::new("f.conf", &parsed),
-        keyed("f.conf", "fedora", Some("6a98"), Some("3.8"))
+        keyed("f.conf", "fedora", Some("6a98"), Some("9"))
     );
 }
 
