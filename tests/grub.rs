@@ -1,6 +1,6 @@
 //! Stubs for ROADMAP.md rows. Each stays `#[ignore]` with its row id until the row is built; never delete one.
 
-use bootkit::grub::{self, EntryKind};
+use bootkit::grub::{self, ENV_SIGNATURE, EntryKind, EnvBlock, EnvError};
 #[test]
 #[ignore = "grub.cfg.lex: not built; see ROADMAP.md"]
 fn grub_cfg_lex() {}
@@ -201,9 +201,130 @@ fn grub_other_metacharacters_split_words() {
     );
 }
 
+/// An environment block: the signature and `body`.
+fn block(body: &[u8]) -> Vec<u8> {
+    [ENV_SIGNATURE, body].concat()
+}
+
+/// The variables as names and values.
+fn pairs<'a>(env: &'a EnvBlock<'_>) -> Vec<(&'a [u8], &'a [u8])> {
+    env.variables
+        .iter()
+        .map(|v| (v.name, v.value.as_ref()))
+        .collect()
+}
+
 #[test]
-#[ignore = "grub.env: not built; see ROADMAP.md"]
-fn grub_env() {}
+fn grub_env() {
+    let mut data = block(b"# a comment\nsaved_entry=gnulinux>old\nnext_entry=\nempty=a=b\n");
+    let used = data.len();
+    data.resize(1024, b'#');
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!(
+        pairs(&env),
+        [
+            (&b"saved_entry"[..], &b"gnulinux>old"[..]),
+            (b"next_entry", b""),
+            (b"empty", b"a=b"),
+        ]
+    );
+    assert_eq!(env.get(b"saved_entry"), Some(&b"gnulinux>old"[..]));
+    assert_eq!(env.get(b"next_entry"), Some(&b""[..]));
+    assert_eq!(env.get(b"saved"), None);
+    assert_eq!(env.padding, Some(1024 - used));
+    assert_eq!(env.stopped_at, None);
+    // of a repeated name both records are reported, and the last is the one in force
+    let data = block(b"a=1\na=2\n");
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!(env.variables.len(), 2);
+    assert_eq!(env.get(b"a"), Some(&b"2"[..]));
+}
+
+#[test]
+fn grub_env_header() {
+    assert_eq!(ENV_SIGNATURE, b"# GRUB Environment Block\n");
+    for data in [
+        &b""[..],
+        ENV_SIGNATURE,
+        b"# GRUB Environment Block\r\na=1\n",
+        b"# GRUB environment block\na=1\n",
+        b"\n# GRUB Environment Block\na=1\n",
+        b"saved_entry=0\n",
+    ] {
+        assert_eq!(
+            grub::parse_env(data),
+            Err(EnvError::NotEnvBlock),
+            "{data:?}"
+        );
+    }
+    // one byte after the signature is enough, whatever the length
+    let env = grub::parse_env(b"# GRUB Environment Block\n#").unwrap();
+    assert_eq!((env.variables.len(), env.padding), (0, Some(1)));
+}
+
+#[test]
+fn grub_env_escapes() {
+    // a backslash keeps the next byte, a line feed and a backslash among them; bytes need not be UTF-8
+    let data = block(b"a=one\\\ntwo\nb=c:\\\\x\nc=\\q\\#\nd=\xff\x00z\ne=end\\\\\nf=1\n");
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!(
+        pairs(&env),
+        [
+            (&b"a"[..], &b"one\ntwo"[..]),
+            (b"b", b"c:\\x"),
+            (b"c", b"q#"),
+            (b"d", b"\xff\x00z"),
+            (b"e", b"end\\"),
+            (b"f", b"1"),
+        ]
+    );
+    // nothing is unescaped in a name
+    let data = block(b"a\\b=1\n");
+    assert_eq!(grub::parse_env(&data).unwrap().variables[0].name, b"a\\b");
+}
+
+#[test]
+fn grub_env_skipped_lines() {
+    // `#`, an empty line and a carriage return at the start of a line; a skipped line that ends in a
+    // backslash takes the next one with it
+    let data = block(b"\n#x=1\n\r y=2\n# c \\\nhidden=3\nshown=4\r\n # =5\n");
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!(
+        pairs(&env),
+        [(&b"shown"[..], &b"4\r"[..]), (b" # ", b"5")],
+        "only the first byte of a line makes it a comment; a carriage return stays in the value"
+    );
+}
+
+#[test]
+fn grub_env_damaged_records() {
+    // a line with no `=` is the start of the next name
+    let data = block(b"junk\n#more\na=1\n");
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!(pairs(&env), [(&b"junk\n#more\na"[..], &b"1"[..])]);
+    assert_eq!(env.stopped_at, None);
+    // no `=` at all, no line feed, and a backslash that takes the last line feed or nothing
+    for tail in [&b"broken\n"[..], b"b=2", b"b=", b"b", b"b=2\\\n", b"b=2\\"] {
+        let data = block(&[b"a=1\n", tail].concat());
+        let env = grub::parse_env(&data).unwrap();
+        assert_eq!(pairs(&env), [(&b"a"[..], &b"1"[..])], "{tail:?}");
+        assert_eq!(env.stopped_at, Some(ENV_SIGNATURE.len() + 4), "{tail:?}");
+    }
+}
+
+#[test]
+fn grub_env_padding() {
+    let padding = |body: &[u8]| grub::parse_env(&block(body)).unwrap().padding;
+    assert_eq!(padding(b"a=1\n"), Some(0));
+    assert_eq!(padding(b"a=1\n###"), Some(3));
+    assert_eq!(padding(b"###"), Some(3), "the signature's line feed");
+    assert_eq!(padding(b"a=1###"), None);
+    assert_eq!(padding(b"a=1\n##\n#x"), None);
+    // `#` at the end of a value is the value's
+    let data = block(b"a=##\n#");
+    let env = grub::parse_env(&data).unwrap();
+    assert_eq!((env.get(b"a"), env.padding), (Some(&b"##"[..]), Some(1)));
+}
 
 #[test]
 fn grub_cfg_braceless_entry_takes_no_later_block() {

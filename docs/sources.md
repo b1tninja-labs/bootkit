@@ -60,7 +60,7 @@ caller-supplied digest; recognising which boot loader a region belongs to is heu
 | shim `SBAT.md` | `https://raw.githubusercontent.com/rhboot/shim/main/SBAT.md` | `sbat.*` | **Read raw** (first re-read below). **The file is `SBAT.md` at the repository root; `docs/sbat.md`, as an earlier brief said, does not exist.** Header line `sbat,1,SBAT Version,sbat,1,<URL>`, columns component_name, component_generation, vendor_name, vendor_package_name, vendor_version, vendor_url, the `.sbat` section, the SbatLevel variable |
 | systemd `loader.conf(5)`, `systemd-boot(7)`, `systemd-stub(7)`, `bootctl(1)`, `kernel-install(8)` | raw `man/*.xml` under `github.com/systemd/systemd` (main) | `loaderconf.parse`, `loader.vars.names` | **Read raw** (second re-read and both third re-reads below). `systemd.boot-entries` does not exist as a page; entries are the Boot Loader Specification. Variable GUID 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f, Loader* and Stub* variable names |
 | systemd `docs/BOOT_LOADER_INTERFACE.md` | raw `github.com/systemd/systemd` main | `loader.vars.names` | **Read raw** (`loader.vars.names` and `win.paths` re-read below) |
-| GRUB manual | `https://www.gnu.org/software/grub/manual/grub/grub.html` | `grub.*`, `sbat.grub` | **Read raw** (whole file fetched; sections read are listed under the third raw re-read below): §6.4 (configuration syntax), §15 (environment variables, §15.2 environment block), §17.1 (menu commands), §19.4 (UEFI Secure Boot and shim), §19.5 (generation number based revocation). **No formal grammar** (D4). Not in `D:\reference\info` (binutils, coreutils, gcc, gdb, glibc, make only) |
+| GRUB manual | `https://www.gnu.org/software/grub/manual/grub/grub.html` | `grub.*`, `sbat.grub` | **Read raw** (whole file fetched; sections read are listed under the third raw re-read below): §6.4 (configuration syntax), §15 (environment variables, §15.2 environment block; its record layout is in the source, below), §17.1 (menu commands), §19.4 (UEFI Secure Boot and shim), §19.5 (generation number based revocation). **No formal grammar** (D4). Not in `D:\reference\info` (binutils, coreutils, gcc, gdb, glibc, make only) |
 
 ### Windows boot manager and BCD
 
@@ -120,11 +120,13 @@ Sizes are the fetch tool's estimates, not measurements.
 - A Microsoft specification of the BCD hive, its object types or element encodings (only an archived WMI enumeration).
 - Any normative content of MBR or VBR boot code; a standalone MBR specification.
 - UEFI CSM, BIOS Boot Specification 1.01 (copy unreachable), PnP BIOS text (irrelevant, unread).
-- A formal grammar for `grub.cfg`; the `grubenv` internal layout (the GRUB manual §15.2 gives only the 1024-byte size).
+- A formal grammar for `grub.cfg`; a written description of the `grubenv` record layout (the GRUB manual §15.2 gives only the 1024-byte size; the layout is read from GRUB 2.14, above).
 - `docs/sbat.md` in rhboot/shim (the document is `SBAT.md`); a `systemd.boot-entries` page.
 
 ## Unverified
 
+- The signature of `grub-2.14.tar.xz` was not checked, and its files were not compared with the git tag (savannah's git and cgit failed the TLS handshake).
+- No environment block written by GRUB or `grub-editenv` has been parsed; `grub.env` rests on reading the source.
 - Key names are confirmed by a person reading the raw text; `tests/spec.rs::src_recheck` checks only that a sha256 and a
   date are recorded for the sources built rows cite, not the bytes (the copies are outside the repository).
 - The hashes of the three real ISOs under "El Torito, built" are of images that are not among the fetched copies.
@@ -247,3 +249,16 @@ Fetched with `curl`; copies under `D:\temp\claude\bootkit-research\raw\vars-path
 | `https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/windows/os-bootmgr-missing` (62,405 bytes of HTML; `ms.date` 2024-07-12) | `2b7f210567116b99c3bacab4b6f2d3b2c9aa545e1af749501c3b168d82b93825` | for Generation 2 (UEFI) VMs the store is `EFI\Microsoft\boot\bcd` on the EFI System Partition (a troubleshooting page, not a specification) |
 
 Policy of this crate, not stated by any source read: variable names match exactly (case included); Windows paths match ignoring ASCII case, with `\` separators and a leading `\`. Left out: variables under other GUIDs (`FactoryResetRequest`, `ShimRetainProtocol`), variable values, `\boot\memtest.exe` and other BIOS locations.
+
+### GRUB environment block (2026-12-14 UTC, for `grub.env`)
+
+The GRUB manual gives no record format, so it was read from GRUB's own source: the release archive `https://ftp.gnu.org/gnu/grub/grub-2.14.tar.xz` (release tag `grub-2.14`, commit `d38d6a1a9b79427848976f53d474392cd29c2a71` by `git ls-remote` of savannah), fetched with `curl` into `D:\temp\claude\bootkit-research\grubenv\`, outside the repository. GRUB is GPL-3.0-or-later and this crate is Apache-2.0: the files were read for **behaviour and format facts only**; no code, comment or test data is copied or translated, and none is in the repository. Read from source; `grub-editenv` and GRUB itself were **not run**, and no block written by them was tested.
+
+| Source (bytes) | sha256 | Behaviour read |
+|---|---|---|
+| `grub-2.14.tar.xz` (7,725,668) | `bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43` | the archive the files below were taken from |
+| `grub-core/lib/envblk.c` (6,530) | `96121c931243be4cd3c0d5b75a135bbe3c5e1ec1b0cdf80458fe9d45a30dcc7e` | reading: the signature is the first line and the file must be longer than it; `#`, LF or CR at the start of a line skips it; a name runs to the next `=` across line feeds; a value runs to the first LF not taken by a backslash, and the backslash is dropped; skipped lines honour the same continuation; a missing `=` or LF ends the reading; no size is required. Writing: free space is the trailing run of `#`, which must follow a LF; a written value escapes `\` and LF with a backslash |
+| `include/grub/lib/envblk.h` (1,710) | `62d38838483ecfd2484ee3a2e5450d8ca3b35fc72cda6a8c620f9f43521c37d1` | the signature `# GRUB Environment Block` and LF; the default file name `grubenv` |
+| `util/editenv.c` (3,845) | `31b9d4d1c08fc5eeded0909b6820e6568cd4de3a4fac442aa996e4cc4cdd7047` | a new block is 1024 bytes: the signature, one `#` warning line, then `#` to the end with no last LF |
+| `util/grub-editenv.c` (17,736) | `8ebf3a585b4f264905fb32b0be90bdf84315ef41d30a579de7139168167da924` | on Btrfs a second 512-byte block in a reserved area, named by the variable `env_block` as `sector+count`; `list` follows it |
+| `grub-core/commands/loadenv.c` (11,595) | `104b7bfe772b24a15a640c4c938ae4a2562368b81bfe3bd7fff4f35ef2c757ed` | `load_env` sets each record in file order, so the last of a repeated name is in force; it does not follow `env_block` |

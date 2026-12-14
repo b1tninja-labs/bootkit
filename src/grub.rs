@@ -1,4 +1,9 @@
-//! A text scan of `grub.cfg`: menu entries, their commands and top-level `set` commands.
+//! GRUB's text artifacts: a scan of `grub.cfg` ([`scan`]) and the environment block, `grubenv`
+//! ([`parse_env`]).
+//!
+//! # `grub.cfg`
+//!
+//! The scan reports menu entries, their commands and top-level `set` commands.
 //!
 //! Source: GRUB manual 6.4 (words, quoting, comments, simple commands), 17.1.1 (`menuentry title
 //! [--class=class] [--users=users] [--unrestricted] [--hotkey=key] [--id=id] [arg ...] { command;
@@ -16,7 +21,31 @@
 //! - **quotes do not otherwise span lines**: an unclosed quote ends at the newline;
 //! - reserved words are not interpreted: `then linux /k` is the command `then`, and a quoted
 //!   `'menuentry'` still opens an entry.
+//!
+//! # The environment block
+//!
+//! Source: GRUB manual 15.2 (a preallocated 1024-byte file) and, for the layout the manual does
+//! not state, the behaviour of GRUB 2.14 `grub-core/lib/envblk.c` and `util/editenv.c`
+//! (`docs/sources.md`; GRUB is GPL, so it was read for behaviour and no code is taken from it):
+//!
+//! - the block starts with [`ENV_SIGNATURE`] and has at least one byte after it;
+//! - at the start of a line, `#`, a line feed or a carriage return makes it a line to skip;
+//! - any other byte starts a variable: the name is every byte up to the next `=`, **line feeds
+//!   included**, so a line with no `=` becomes the start of the next name;
+//! - the value ends at the first line feed with no backslash before it. A backslash keeps the next
+//!   byte, whatever it is, and is removed; this is how a value holds a line feed or a backslash.
+//!   Skipped lines end the same way, so a `#` line ending in a backslash takes the next line too;
+//! - a name with no `=`, or a value with no line feed, ends the reading
+//!   ([`EnvBlock::stopped_at`]);
+//! - `grub-editenv` fills the unused rest with `#`, without a last line feed
+//!   ([`EnvBlock::padding`]).
+//!
+//! GRUB does not require the 1024 bytes when it reads a block, and neither does [`parse_env`]. GRUB
+//! holds names and values as C strings, so for it they end at a NUL byte; here every byte is
+//! kept. A block may name a second one outside the file in the variable `env_block`
+//! (`grub-editenv` uses this on Btrfs): it is reported as written and **not followed**.
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::iter::Peekable;
@@ -322,4 +351,124 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
     }
     s.terminate();
     Ok(s.cfg)
+}
+
+/// The bytes an environment block starts with.
+pub const ENV_SIGNATURE: &[u8] = b"# GRUB Environment Block\n";
+
+/// Why bytes were rejected as an environment block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvError {
+    /// The bytes do not start with [`ENV_SIGNATURE`], or nothing follows it (GRUB rejects a file
+    /// that is the signature alone).
+    NotEnvBlock,
+}
+
+/// One `name=value` record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvVar<'a> {
+    /// The bytes before the first `=`, as stored; nothing in a name is unescaped.
+    pub name: &'a [u8],
+    /// The value with its escaping backslashes removed; borrowed when it had none.
+    pub value: Cow<'a, [u8]>,
+}
+
+/// What an environment block holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvBlock<'a> {
+    /// The variables in file order; a repeated name appears each time.
+    pub variables: Vec<EnvVar<'a>>,
+    /// The number of `#` bytes at the end, which `grub-editenv` counts as free space. `None` when
+    /// the byte before them is not a line feed: GRUB does not write to such a block.
+    pub padding: Option<usize>,
+    /// The offset of the variable that could not be read, when the reading stopped before the end.
+    pub stopped_at: Option<usize>,
+}
+
+impl EnvBlock<'_> {
+    /// The value `load_env` leaves in a variable: that of the last record with this name.
+    #[must_use]
+    pub fn get(&self, name: &[u8]) -> Option<&[u8]> {
+        self.variables
+            .iter()
+            .rev()
+            .find(|v| v.name == name)
+            .map(|v| v.value.as_ref())
+    }
+}
+
+/// Read an environment block (`grubenv`), in time linear in its length.
+///
+/// # Errors
+///
+/// [`EnvError::NotEnvBlock`] when the signature is missing or nothing follows it. A damaged record
+/// is not an error: the records before it are returned and [`EnvBlock::stopped_at`] says where.
+pub fn parse_env(data: &[u8]) -> Result<EnvBlock<'_>, EnvError> {
+    if data.len() <= ENV_SIGNATURE.len() || !data.starts_with(ENV_SIGNATURE) {
+        return Err(EnvError::NotEnvBlock);
+    }
+    let mut variables = Vec::new();
+    let mut stopped_at = None;
+    let mut at = ENV_SIGNATURE.len();
+    while at < data.len() {
+        if matches!(data[at], b'#' | b'\n' | b'\r') {
+            at = line_end(data, at).map_or(data.len(), |end| end + 1);
+            continue;
+        }
+        let record = data[at..].iter().position(|&b| b == b'=').and_then(|n| {
+            let equals = at + n;
+            line_end(data, equals + 1).map(|end| (equals, end))
+        });
+        let Some((equals, end)) = record else {
+            stopped_at = Some(at);
+            break;
+        };
+        variables.push(EnvVar {
+            name: &data[at..equals],
+            value: unescape(&data[equals + 1..end]),
+        });
+        at = end + 1;
+    }
+    // The signature ends in a line feed, so there is always a byte that is not `#`.
+    let padding = data
+        .iter()
+        .rposition(|&b| b != b'#')
+        .filter(|&last| data[last] == b'\n')
+        .map(|last| data.len() - 1 - last);
+    Ok(EnvBlock {
+        variables,
+        padding,
+        stopped_at,
+    })
+}
+
+/// The offset of the first line feed at or after `from` that no backslash takes.
+fn line_end(data: &[u8], from: usize) -> Option<usize> {
+    let mut at = from;
+    while at < data.len() {
+        match data[at] {
+            b'\\' => at += 2,
+            b'\n' => return Some(at),
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// Remove each escaping backslash and keep the byte after it.
+fn unescape(raw: &[u8]) -> Cow<'_, [u8]> {
+    if !raw.contains(&b'\\') {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut escaped = false;
+    for &b in raw {
+        if !escaped && b == b'\\' {
+            escaped = true;
+        } else {
+            out.push(b);
+            escaped = false;
+        }
+    }
+    Cow::Owned(out)
 }

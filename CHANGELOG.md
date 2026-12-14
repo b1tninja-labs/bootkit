@@ -19,6 +19,8 @@
   indicator other than 88 or 00 is documented as policy, and that `bootkit-cli eltorito` reads sector 17
   of the image, not of the last session.
 - The library is `no_std` with `alloc`.
+- `grub::parse_env`: the GRUB environment block (`grubenv`): records, escaping, padding and where a damaged record
+  ended the reading, as GRUB 2.14 reads it. The external `env_block` is not followed; there is no command for it.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
 - `grub::scan`: a `menuentry` with no `{` no longer takes a later command's block, the separate
   value of `--users` is not read as the title, and a backslash at the end of the text adds no word. A `submenu` now records the commands
@@ -27,7 +29,7 @@
   the letters or numbers are compared (`1~_` is above `1~`, `-_5` below `-3`). The menu order compares
   file names without the boot counter and then by the counters; `SortEntry::new` takes the last value of
   a repeated key; `parse_boot_count` reads no counter above `i32::MAX`.
-- `ROADMAP.md` (45 rows, 29 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (45 rows, 30 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

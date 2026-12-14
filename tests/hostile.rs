@@ -53,6 +53,15 @@ fn hostile_truncate() {
     for n in 0..=name.len() {
         let _ = bootkit::bls::parse_boot_count(&name[..n]);
     }
+    let env = [
+        bootkit::grub::ENV_SIGNATURE,
+        b"# c\\\nx=1\na=b\\\\\\\nc\n###",
+    ]
+    .concat();
+    for n in 0..=env.len() {
+        let r = bootkit::grub::parse_env(&env[..n]);
+        assert_eq!(r.is_ok(), n > bootkit::grub::ENV_SIGNATURE.len(), "{n}");
+    }
 }
 
 /// A collection filled only by what the input holds: no more elements than the input has units for,
@@ -200,6 +209,23 @@ fn hostile_nesting() {
     }
 }
 
+/// Environment blocks that a rescan from every line or every byte would take quadratic time on.
+fn hostile_env() {
+    use bootkit::grub;
+    const N: usize = 200_000;
+    let block = |part: &str| [grub::ENV_SIGNATURE, part.repeat(N).as_bytes()].concat();
+    for part in ["a=\n", "a=\\b\n"] {
+        let data = block(part);
+        sized("env", &grub::parse_env(&data).unwrap().variables, N);
+    }
+    // no record at all: comments, lines without `=`, continuations, backslashes and padding
+    for part in ["#\n", "x\n", "#\\\n", "\\", "#", "=\\\n"] {
+        let data = block(part);
+        let env = grub::parse_env(&data).unwrap();
+        sized("env junk", &env.variables, 0);
+    }
+}
+
 #[test]
 fn hostile_alloc() {
     // A lying count, long runs and deep nesting. This bounds what is returned and, for the nesting,
@@ -210,12 +236,13 @@ fn hostile_alloc() {
     let (done, wait) = std::sync::mpsc::channel();
     let nesting = std::thread::spawn(move || {
         hostile_nesting();
+        hostile_env();
         done.send(()).unwrap();
     });
     match wait.recv_timeout(std::time::Duration::from_secs(20)) {
         Ok(()) => {}
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            panic!("deep nesting took more than 20 s: work grows faster than the input")
+            panic!("hostile input took more than 20 s: work grows faster than the input")
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             std::panic::resume_unwind(nesting.join().unwrap_err())

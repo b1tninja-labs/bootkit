@@ -20,6 +20,7 @@ const WEB: &[(&str, &str)] = &[
     ("strverscmp_improved", "src/fundamental/string-util.c"),
     ("boot_entry_compare", "src/boot/boot.c"),
     ("GRUB manual", "GRUB manual, URL"),
+    ("GRUB 2.14", "grub-2.14.tar.xz"),
     (
         "BCD System Store Settings for UEFI",
         "bcd-system-store-settings-for-uefi",

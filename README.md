@@ -12,11 +12,11 @@ Status: early (version 0.1.0, `publish = false`). Built so far:
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
   digest (`mbr`); first-sector facts (`sector`).
 - systemd-boot `loader.conf` lines and the boot-loader interface variable names (`loader`).
-- A text scan of `grub.cfg`; nothing is evaluated (`grub`).
+- A text scan of `grub.cfg`, nothing evaluated, and the `grubenv` environment block (`grub`).
 - The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the
   Windows boot file paths (`win`).
 
-`ROADMAP.md` lists every obligation (45 rows, 29 built) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (45 rows, 30 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.
