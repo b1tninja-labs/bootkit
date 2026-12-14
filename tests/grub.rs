@@ -204,3 +204,34 @@ fn grub_other_metacharacters_split_words() {
 #[test]
 #[ignore = "grub.env: not built; see ROADMAP.md"]
 fn grub_env() {}
+
+#[test]
+fn grub_cfg_braceless_entry_takes_no_later_block() {
+    for cfg in [
+        &b"menuentry a\nfunction f {\n linux /x\n}\n"[..],
+        b"menuentry a\nmenuentry b {\n}\nfunction f {\n linux /x\n}\n",
+    ] {
+        let c = grub::scan(cfg).unwrap();
+        assert!(c.entries.iter().all(|e| e.commands.is_empty()));
+    }
+    let c = grub::scan(b"submenu s\necho\nfunction f {\n menuentry c {\n }\n}\n").unwrap();
+    assert_eq!(c.entries[1].submenu_depth, 0);
+    let c = grub::scan(b"menuentry a\n# why\n\n{\n linux /x\n}\n").unwrap();
+    assert_eq!(
+        c.entries[0].commands.len(),
+        1,
+        "a brace on a later line still counts"
+    );
+}
+
+#[test]
+fn grub_cfg_users_value_is_not_the_title() {
+    let c = grub::scan(b"menuentry --users admin t {\n}\n").unwrap();
+    assert_eq!(c.entries[0].title, "t");
+}
+
+#[test]
+fn grub_cfg_trailing_backslash_adds_no_word() {
+    let c = grub::scan(b"menuentry a {\n x \\").unwrap();
+    assert_eq!(c.entries[0].commands[0].args.len(), 0);
+}

@@ -111,6 +111,8 @@ fn start_entry(kind: EntryKind, ws: &[String], depth: usize) -> MenuEntry {
             if let Some(v) = ws.get(i) {
                 classes.push(v.clone());
             }
+        } else if w == "--users" {
+            i += 1; // the manual also writes its value as the next word
         } else if !w.starts_with("--") && title.is_none() {
             title = Some(String::from(w));
         }
@@ -160,6 +162,8 @@ impl Scanner {
             "submenu" => Some(EntryKind::Submenu),
             _ => None,
         };
+        // A `{` after another command is that command's own, not a waiting entry's.
+        self.pending = None;
         let mut block = None;
         if let Some(kind) = kind {
             let idx = self.cfg.entries.len();
@@ -283,8 +287,10 @@ pub fn scan(data: &[u8]) -> Result<Config, GrubError> {
             }
             '\\' => {
                 if !continuation(&mut chars) {
-                    let word = s.word.get_or_insert_default();
-                    word.extend(chars.next());
+                    // A backslash that ends the text quotes nothing and starts no word.
+                    if let Some(n) = chars.next() {
+                        s.push_char(n);
+                    }
                 }
             }
             '\'' => {
