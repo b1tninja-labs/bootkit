@@ -21,7 +21,8 @@
 - The library is `no_std` with `alloc`.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
 - `grub::scan`: a `menuentry` with no `{` no longer takes a later command's block, the separate
-  value of `--users` is not read as the title, and a backslash at the end of the text adds no word.
+  value of `--users` is not read as the title, and a backslash at the end of the text adds no word. A `submenu` now records the commands
+  directly in it.
 - `ROADMAP.md` (45 rows, 29 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.

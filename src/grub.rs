@@ -86,7 +86,7 @@ pub struct Config {
 #[derive(Clone, Copy)]
 enum Block {
     Entry(usize),
-    Submenu,
+    Submenu(usize),
     Other,
 }
 
@@ -171,7 +171,7 @@ impl Scanner {
                 .entries
                 .push(start_entry(kind, &self.words, self.submenus));
             block = Some(if kind == EntryKind::Submenu {
-                Block::Submenu
+                Block::Submenu(idx)
             } else {
                 Block::Entry(idx)
             });
@@ -182,8 +182,8 @@ impl Scanner {
                     value: String::from(v),
                 });
             }
-        } else if let Some(&Block::Entry(i)) = self.stack.last() {
-            // Attach to the innermost enclosing entry block.
+        } else if let Some(&(Block::Entry(i) | Block::Submenu(i))) = self.stack.last() {
+            // Attach to the entry or submenu block directly around it.
             let mut it = self.words.drain(..);
             if let Some(name) = it.next() {
                 self.cfg.entries[i].commands.push(Command {
@@ -209,14 +209,14 @@ impl Scanner {
             .end_command()
             .or_else(|| self.pending.take())
             .unwrap_or(Block::Other);
-        self.submenus += usize::from(matches!(block, Block::Submenu));
+        self.submenus += usize::from(matches!(block, Block::Submenu(_)));
         self.stack.push(block);
     }
 
     /// An unquoted `}`.
     fn close(&mut self) {
         self.terminate();
-        if matches!(self.stack.pop(), Some(Block::Submenu)) {
+        if matches!(self.stack.pop(), Some(Block::Submenu(_))) {
             self.submenus -= 1;
         }
     }

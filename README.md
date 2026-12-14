@@ -10,9 +10,13 @@ Status: early (version 0.1.0, `publish = false`). Built so far:
 - El Torito boot records and catalogs (`eltorito`), from bytes the caller read out of an ISO image.
 - shim SBAT text, from an image's `.sbat` section or an `SbatLevel` payload (`sbat`).
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
-  digest (`mbr`).
+  digest (`mbr`); first-sector facts (`sector`).
+- systemd-boot `loader.conf` lines and the boot-loader interface variable names (`loader`).
+- A text scan of `grub.cfg`; nothing is evaluated (`grub`).
+- The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the
+  Windows boot file paths (`win`).
 
-`ROADMAP.md` lists every obligation (45 rows, 28 built) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (45 rows, 29 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.
@@ -45,7 +49,7 @@ It reads the one file you name, read-only, and prints one line of JSON (or a hum
 `--text`). It examines only: it never boots, emulates, runs or installs anything, opens no other
 file and uses no network. `eltorito` reads sector 17 of the image (2048-byte sectors), not of the
 last session as El Torito places it, so later sessions of a multi-session image are not seen. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
-4096 bytes). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
+4096 bytes; `eltorito` reads its two fixed ranges whatever the cap says). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
 2 invalid input, 3 over the limit, 4 io or usage, 5 unsupported.
 
 ## Develop

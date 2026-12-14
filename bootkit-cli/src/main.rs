@@ -13,7 +13,8 @@
 //! `grub.cfg`), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
 //!
 //! Input is bounded: at most `--max-bytes` (default 1 MiB, at most 16 MiB) are read, and a larger
-//! file is a `limit` error; `sector` reads at most 4096 bytes. Output is linear in the input: a
+//! file is a `limit` error; `sector` reads at most 4096 bytes, and `eltorito` its two
+//! fixed ranges whatever `--max-bytes` says. Output is linear in the input: a
 //! JSON string expands at most sixfold (control characters as `\u00XX`), and each parsed line adds
 //! a fixed amount of structure.
 //!

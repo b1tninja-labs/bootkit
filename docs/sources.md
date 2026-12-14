@@ -215,7 +215,7 @@ The specification text used is the `pdftotext` extraction of the Princeton web c
 
 **Real-image check (2026-12-05).** `bootkit-cli eltorito` was run read-only on three real bootable ISOs supplied by the isokit session (kept outside every repository, not copied): `alpine-virt-3.25.0-x86_64.iso` (71,303,168 bytes, sha256 `185c413aa9120a3a44caa6a63f8591fd4780f20a551fd3f9a7c96851f3c83360`), `Core-17.1.iso` (20,658,176 bytes, md5 `8d5efae4cbf4ba463fa012d29e58918e`) and `debian-mini-amd64.iso` (67,108,864 bytes, sha256 `d69ef04351f88be12f06a226a5b798d561ad4fa317e4ec74f4cce6a621ff9b1e`). Results: the boot record is at sector 17 on all three; the catalog pointers (54, 36, 65) land on valid validation entries (platform 0), which confirms the **little-endian** reading and the **32-byte** entry; Alpine and Debian carry a default no-emulation entry, then a final section header (platform `0xEF`, one entry) and its section entry (the EFI image), then unrelated data in the same sector; Core carries one default entry and then zero padding. **The unrelated data after the last entry is why the parser follows the structure rather than reading the whole sector** (`End`). No real image had a Section Entry Extension, so that layout stays unverified.
 
-### Third raw re-read (2026-12-12, `loader.vars.names` and `win.paths`)
+### Raw read for `loader.vars.names` and `win.paths` (2026-12-12)
 
 Fetched with `curl`; copies under `D:\temp\claude\bootkit-research\raw\vars-paths\`, outside the repository. The systemd files are from the `main` branch (at commit `88e84c9f9de9516d669184dc9bc958c02304657c` when asked shortly after the fetch).
 

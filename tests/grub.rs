@@ -235,3 +235,17 @@ fn grub_cfg_trailing_backslash_adds_no_word() {
     let c = grub::scan(b"menuentry a {\n x \\").unwrap();
     assert_eq!(c.entries[0].commands[0].args.len(), 0);
 }
+
+#[test]
+fn grub_cfg_submenu_records_its_own_commands() {
+    let c = grub::scan(b"submenu s {\n set x=1\n menuentry m {\n  linux /k\n }\n insmod foo\n}\n")
+        .unwrap();
+    let names: Vec<_> = c.entries[0]
+        .commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["set", "insmod"]);
+    assert_eq!(c.entries[1].commands.len(), 1);
+    assert_eq!(c.settings.len(), 0, "not top level");
+}
