@@ -12,7 +12,11 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   indicator other than 88 or 00 is documented as policy, and that `bootkit-cli eltorito` reads sector 17
   of the image, not of the last session.
 - `grub::parse_env`: the GRUB environment block (`grubenv`): records, escaping, padding and where a damaged record
-  ended the reading, as GRUB 2.14 reads it. The external `env_block` is not followed; there is no command for it.
+  ended the reading, as GRUB 2.14 reads it. The external `env_block` is not followed.
+- `bootkit-cli grubenv <path>` (`cli.grubenv`): prints the variables of a GRUB environment block (each name and value as
+  hex and as escaped text), the free `#` space, the offset where a damaged record stopped the reading and whether
+  `env_block` is set. The file is capped by `--max-bytes` like `grub` (a larger one is `limit`, not truncated);
+  the block `env_block` names is never opened.
 - `version::compare`: UAPI.10 version order; `bls::compare_entries` and `bls::SortEntry`: the Boot Loader Specification menu order.
 - `grub::scan`: a `menuentry` with no `{` no longer takes a later command's block, the separate
   value of `--users` is not read as the title, and a backslash at the end of the text adds no word. A `submenu` now records the commands
@@ -25,7 +29,7 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   does: CR ends a line, a tab separates, white space before the key is dropped and nothing after a NUL byte
   is read. `loader::parse` also removes trailing white space and one pair of quotes around a value; entry
   values stay literal, as the Boot Loader Specification says.
-- `ROADMAP.md` (45 rows, 30 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (46 rows, 31 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

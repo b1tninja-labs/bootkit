@@ -180,7 +180,9 @@ fn hostile_input_never_crashes_and_output_is_bounded() {
         b"menuentry '\x01\x02 {{{ } }} \\\"\n\n\"unterminated\nset a=\n,\n,,,,\n".repeat(500);
     for (i, data) in [noise, nasty].iter().enumerate() {
         let p = tmp.file(&format!("in{i}"), data);
-        for cmd in ["sector", "entry", "sbat", "loader", "grub", "eltorito"] {
+        for cmd in [
+            "sector", "entry", "sbat", "loader", "grub", "grubenv", "eltorito",
+        ] {
             let o = run(&[cmd, &p]);
             let code = o.status.code().unwrap();
             assert!(matches!(code, 0 | 2), "{cmd} on input {i}: exit {code}");
@@ -293,4 +295,156 @@ fn grub_text_view_does_not_grow_with_the_square_of_the_nesting() {
         o.stdout.len(),
         input.len()
     );
+}
+
+const ENV_SIG: &[u8] = b"# GRUB Environment Block\n";
+
+/// A 1024-byte block: the signature, `body`, then `#` padding.
+fn env_block(body: &[u8]) -> Vec<u8> {
+    let mut b = ENV_SIG.to_vec();
+    b.extend_from_slice(body);
+    b.resize(1024, b'#');
+    b
+}
+
+#[test]
+fn grubenv_prints_variables_free_space_and_escapes_bytes() {
+    let tmp = Tmp::new("grubenv");
+    let body = b"saved_entry=Fedora\nnext_entry=a\\\nb\\\\c\n\xff\"q=\x01\xe9\n";
+    let block = env_block(body);
+    let free = 1024 - ENV_SIG.len() - body.len();
+    let o = run(&["grubenv", &tmp.file("grubenv", &block)]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let s = out(&o);
+    assert!(s.starts_with("{\"ok\":true,\"kind\":\"grubenv\""), "{s}");
+    assert!(
+        s.contains("{\"name\":\"saved_entry\",\"name_hex\":\"73617665645f656e747279\",\"value\":\"Fedora\",\"value_hex\":\"4665646f7261\"}"),
+        "{s}"
+    );
+    // a backslash-escaped line feed and backslash are unescaped by the library, then escaped for display
+    assert!(
+        s.contains("\"value\":\"a\\\\x0ab\\\\\\\\c\",\"value_hex\":\"610a625c63\""),
+        "{s}"
+    );
+    // non-UTF-8 and control bytes in a name and a value
+    assert!(
+        s.contains("\"name\":\"\\\\xff\\\"q\",\"name_hex\":\"ff2271\",\"value\":\"\\\\x01\\\\xe9\",\"value_hex\":\"01e9\""),
+        "{s}"
+    );
+    assert!(
+        s.contains(&format!(
+            "\"free_bytes\":{free},\"stopped_at\":null,\"external_env_block\":false}}"
+        )),
+        "{s}"
+    );
+    assert_eq!(s.matches('\n').count(), 1, "one JSON line");
+    let t = out(&run(&["grubenv", "--text", &tmp.file("g2", &block)]));
+    assert!(t.contains("saved_entry = Fedora\n"), "{t}");
+    assert!(t.contains("next_entry = a\\x0ab\\\\c\n"), "{t}");
+    assert!(t.contains("\\xff\"q = \\x01\\xe9\n"), "{t}");
+    assert!(t.contains(&format!("free space: {free} bytes\n")), "{t}");
+    assert!(!t.contains("damaged") && !t.contains("not followed"), "{t}");
+}
+
+#[test]
+fn grubenv_reports_a_damaged_record_and_missing_padding() {
+    let tmp = Tmp::new("grubenv-damaged");
+    // `b` has no `=`: the reading stops at its offset, after the variable before it
+    let block = env_block(b"a=1\nb\n");
+    let at = ENV_SIG.len() + 4;
+    let s = out(&run(&["grubenv", &tmp.file("g", &block)]));
+    assert!(s.contains("\"name\":\"a\""), "{s}");
+    assert!(s.contains(&format!("\"stopped_at\":{at},")), "{s}");
+    let t = out(&run(&["grubenv", "--text", &tmp.file("g2", &block)]));
+    assert!(
+        t.contains(&format!(
+            "damaged record at offset {at}: reading stopped there"
+        )),
+        "{t}"
+    );
+    // no padding after a line feed: no free space is reported
+    let mut bare = ENV_SIG.to_vec();
+    bare.extend_from_slice(b"a=1");
+    bare.push(b'\n');
+    bare.extend_from_slice(b"#x");
+    let p = tmp.file("bare", &bare);
+    let s = out(&run(&["grubenv", &p]));
+    assert!(s.contains("\"free_bytes\":null"), "{s}");
+    assert!(out(&run(&["grubenv", "--text", &p])).contains("free space: none"));
+    // the signature alone, and bytes without it, are not an environment block
+    for (name, data) in [("sig", ENV_SIG), ("none", b"a=1\n#####")] {
+        let o = run(&["grubenv", &tmp.file(name, data)]);
+        assert_eq!(o.status.code(), Some(2), "{name}");
+        assert!(out(&o).contains("\"kind\":\"invalid\""));
+    }
+}
+
+#[test]
+fn grubenv_reports_env_block_and_does_not_follow_it() {
+    let tmp = Tmp::new("grubenv-external");
+    // the named file exists and is a valid block; nothing from it may appear
+    let other = tmp.file("other", &env_block(b"leaked=yes\n"));
+    let block = env_block(format!("env_block={other}\n").as_bytes());
+    let p = tmp.file("grubenv", &block);
+    let s = out(&run(&["grubenv", &p]));
+    assert!(s.contains("\"external_env_block\":true"), "{s}");
+    assert!(!s.contains("leaked"), "{s}");
+    let t = out(&run(&["grubenv", "--text", &p]));
+    assert!(t.contains("env_block names a second block"), "{t}");
+    assert!(!t.contains("leaked"), "{t}");
+}
+
+#[test]
+fn grubenv_is_bounded_by_max_bytes() {
+    let tmp = Tmp::new("grubenv-limit");
+    let p = tmp.file("grubenv", &env_block(b"a=1\n"));
+    assert_eq!(run(&["grubenv", &p]).status.code(), Some(0));
+    assert_eq!(
+        run(&["grubenv", "--max-bytes", "1023", &p]).status.code(),
+        Some(3)
+    );
+    assert_eq!(
+        run(&["grubenv", "--max-bytes", "1024", &p]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        run(&["grubenv", &format!("{}/missing", tmp.0.to_str().unwrap())])
+            .status
+            .code(),
+        Some(4)
+    );
+}
+
+#[test]
+fn grubenv_hostile_blocks_never_crash_and_output_stays_linear() {
+    let tmp = Tmp::new("grubenv-hostile");
+    let mut state = 0x0fed_cba9_8765_4321_u64;
+    let mut noise = ENV_SIG.to_vec();
+    for _ in 0..60_000 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        noise.push(state.to_le_bytes()[0]);
+    }
+    let mut empties = ENV_SIG.to_vec();
+    empties.extend_from_slice(&b"=\n".repeat(30_000));
+    let mut escapes = ENV_SIG.to_vec();
+    escapes.extend_from_slice(&b"a=\\\\\\\n".repeat(10_000));
+    escapes.extend_from_slice(b"z=\\");
+    for (i, data) in [noise, empties, escapes].iter().enumerate() {
+        let o = run(&["grubenv", &tmp.file(&format!("in{i}"), data)]);
+        let code = o.status.code().unwrap();
+        assert_eq!(code, 0, "input {i}: exit {code}");
+        assert!(
+            o.stdout.len() <= data.len() * 40 + 4096,
+            "input {i}: output {} bytes",
+            o.stdout.len()
+        );
+        let s = out(&o);
+        assert!(s.starts_with('{') && s.ends_with("}\n"));
+        assert_eq!(s.matches('\n').count(), 1, "input {i}: one line");
+        let t = run(&["grubenv", "--text", &tmp.file(&format!("t{i}"), data)]);
+        assert_eq!(t.status.code(), Some(0));
+        assert!(t.stdout.len() <= data.len() * 8 + 4096);
+    }
 }

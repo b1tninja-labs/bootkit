@@ -10,10 +10,12 @@
 //! answer is about the first session), `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
 //! (a Boot Loader Specification Type #1 entry; boot counting is read from the file name), `sbat`
 //! (`.sbat` or `SbatLevel` text), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
-//! `grub.cfg`), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
+//! `grub.cfg`), `grubenv` (the GRUB environment block: its variables, the free space at the end and where a
+//! damaged record stopped the reading; the external block `env_block` may name is reported, never opened), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
 //!
 //! Input is bounded: at most `--max-bytes` (default 1 MiB, at most 16 MiB) are read, and a larger
-//! file is a `limit` error; `sector` reads at most 4096 bytes, and `eltorito` its two
+//! file is a `limit` error (`grubenv` too: the usual block is 1024 bytes, and a larger file is not one a limit of
+//! that size would let through); `sector` reads at most 4096 bytes, and `eltorito` its two
 //! fixed ranges whatever `--max-bytes` says. Output is linear in the input: a
 //! JSON string expands at most sixfold (control characters as `\u00XX`), and each parsed line adds
 //! a fixed amount of structure.
@@ -100,6 +102,21 @@ fn hex(b: &[u8]) -> String {
         let _ = write!(s, "{x:02x}");
         s
     })
+}
+
+/// Bytes as text without loss: printable ASCII as written, a backslash as `\\\\` and every other byte as `\\xNN`.
+fn escape_bytes(b: &[u8]) -> String {
+    let mut o = String::with_capacity(b.len());
+    for &c in b {
+        match c {
+            b'\\' => o.push_str("\\\\"),
+            0x20..=0x7E => o.push(c as char),
+            _ => {
+                let _ = write!(o, "\\x{c:02x}");
+            }
+        }
+    }
+    o
 }
 
 fn read_bounded(path: &str, limit: u64, error_when_larger: bool) -> Result<Vec<u8>, Failure> {
@@ -433,6 +450,56 @@ fn cmd_grub(data: &[u8]) -> Result<Report, Failure> {
     })
 }
 
+fn cmd_grubenv(data: &[u8]) -> Result<Report, Failure> {
+    let env =
+        grub::parse_env(data).map_err(|_| fail("invalid", "not a GRUB environment block", 2))?;
+    let vars: Vec<String> = env
+        .variables
+        .iter()
+        .map(|v| {
+            format!(
+                "{{\"name\":{},\"name_hex\":{},\"value\":{},\"value_hex\":{}}}",
+                js(&escape_bytes(v.name)),
+                js(&hex(v.name)),
+                js(&escape_bytes(&v.value)),
+                js(&hex(&v.value))
+            )
+        })
+        .collect();
+    let opt = |n: Option<usize>| n.map_or_else(|| "null".to_string(), |n| n.to_string());
+    let external = env.get(b"env_block").is_some();
+    let json = format!(
+        "{{\"kind\":\"grubenv\",\"escaping\":\"printable ASCII as written, backslash as \\\\, other bytes as \\xNN; *_hex is exact\",\"variables\":[{}],\"free_bytes\":{},\"stopped_at\":{},\"external_env_block\":{external}}}",
+        vars.join(","),
+        opt(env.padding),
+        opt(env.stopped_at)
+    );
+    let mut text = String::new();
+    for v in &env.variables {
+        let _ = writeln!(
+            text,
+            "{} = {}",
+            escape_bytes(v.name),
+            escape_bytes(&v.value)
+        );
+    }
+    match env.padding {
+        Some(n) => {
+            let _ = writeln!(text, "free space: {n} bytes");
+        }
+        None => text.push_str(
+            "free space: none (the block does not end in '#' padding after a line feed)\n",
+        ),
+    }
+    if let Some(at) = env.stopped_at {
+        let _ = writeln!(text, "damaged record at offset {at}: reading stopped there");
+    }
+    if external {
+        text.push_str("env_block names a second block outside this file; it is not followed\n");
+    }
+    Ok(Report { json, text })
+}
+
 fn run(args: &[String]) -> Result<(Report, bool), Failure> {
     let mut text_mode = false;
     let mut max = DEFAULT_MAX;
@@ -462,7 +529,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
     let [command, path] = positional[..] else {
         return Err(fail(
             "usage",
-            "usage: bootkit-cli <sector|entry|sbat|loader|grub|eltorito|bcd> [--text] [--max-bytes N] <path>",
+            "usage: bootkit-cli <sector|entry|sbat|loader|grub|grubenv|eltorito|bcd> [--text] [--max-bytes N] <path>",
             4,
         ));
     };
@@ -472,6 +539,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
         "sbat" => cmd_sbat(&read_bounded(path, max, true)?)?,
         "loader" => cmd_loader(&read_bounded(path, max, true)?)?,
         "grub" => cmd_grub(&read_bounded(path, max, true)?)?,
+        "grubenv" => cmd_grubenv(&read_bounded(path, max, true)?)?,
         "eltorito" => cmd_eltorito(path)?,
         "bcd" => {
             return Err(fail(

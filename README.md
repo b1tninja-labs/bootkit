@@ -18,7 +18,7 @@ version order and menu sort, `SbatLevel` payloads, loader variable names and Win
 - The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the
   Windows boot file paths (`win`).
 
-`ROADMAP.md` lists every obligation (45 rows, 30 built) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (46 rows, 31 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.
@@ -44,17 +44,17 @@ assert_eq!(sbat[1].generation, 2);
 ## Command line
 
 ```text
-bootkit-cli <sector|entry|sbat|loader|grub|eltorito|bcd> [--text] [--max-bytes N] <path>
+bootkit-cli <sector|entry|sbat|loader|grub|grubenv|eltorito|bcd> [--text] [--max-bytes N] <path>
 ```
 
 It reads the one file you name, read-only, and prints one line of JSON (or a human view with
 `--text`). It examines only: it never boots, emulates, runs or installs anything, opens no other
 file and uses no network. `eltorito` reads sector 17 of the image (2048-byte sectors), not of the
 last session as El Torito places it, so later sessions of a multi-session image are not seen. Input is capped (default 1 MiB, at most 16 MiB; `sector` reads at most
-4096 bytes; `eltorito` reads its two fixed ranges whatever the cap says). `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
+4096 bytes; `eltorito` reads its two fixed ranges whatever the cap says). `grubenv` prints the variables of a GRUB environment block, its free space and where a damaged record stopped the reading, and never opens the external block `env_block` names; it too is a `limit` error above the cap. `bcd` answers `unsupported` until a registry-hive reader exists. Exit codes: 0 ok,
 2 invalid input, 3 over the limit, 4 io or usage, 5 unsupported.
 
-The published `bootkit-cli` 0.1.0 has no `eltorito` command.
+The published `bootkit-cli` 0.1.0 has no `eltorito` or `grubenv` command.
 
 ## Develop
 
