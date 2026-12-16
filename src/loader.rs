@@ -14,8 +14,9 @@
 //! return also ends a line; whitespace is the space or tab character, and it is dropped before the
 //! name and at the end of the line; one pair of `"` or `'` around a value is removed (nothing inside
 //! is escaped, and a value that is a single quote character becomes empty); nothing after the first
-//! NUL byte is read. These are the rules of [`crate::bls`] except at the end of a value, where
-//! the Boot Loader Specification says the value is literal and this manual says nothing.
+//! NUL byte is read. These are the rules of [`crate::bls`] except for the value itself: there the
+//! Boot Loader Specification says the value is literal, so entries keep trailing white space and
+//! quotes, and this manual says nothing.
 //!
 //! systemd-boot drops a line with no value. [`parse`] keeps it, as a name with an empty value.
 
