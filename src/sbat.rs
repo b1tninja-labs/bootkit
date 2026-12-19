@@ -15,8 +15,17 @@
 //! Policies this module adds (the document does not state them): the generation is read as a
 //! decimal `u32`; blank lines are skipped; trailing NUL bytes (section padding) are ignored;
 //! everything after the fifth comma stays in the URL field.
+//!
+//! [`section`] finds the `.sbat` section of a PE image through `pekit`'s headers and section table and
+//! returns its raw bytes for [`parse`]; [`parse_image`] does both. The name comparison is local, because
+//! `pekit` has no section-by-name lookup. Nothing is sized from a number in the image: the section
+//! table is bounded by `pekit`'s cap and the returned slice is a borrowed range inside the buffer.
 
 use alloc::vec::Vec;
+use pekit::header::Headers;
+use pekit::section::SectionTable;
+use pekit::{Limits, bytes};
+
 /// Why SBAT text was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SbatError {
@@ -155,4 +164,74 @@ pub fn parse_level(data: &[u8]) -> Result<Level<'_>, SbatError> {
         });
     }
     Ok(Level { minimums })
+}
+
+/// The name of the section that carries SBAT metadata, as shim `SBAT.md` writes it.
+pub const SECTION_NAME: &[u8] = b".sbat";
+
+/// Why the `.sbat` section of an image could not be handed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionError {
+    /// `pekit` refused the headers, the section table or the section's raw range.
+    Pe(pekit::Error),
+    /// No section is named `.sbat`.
+    Missing,
+    /// More than one section is named `.sbat`; which one a loader reads is not stated, so none is
+    /// chosen.
+    Duplicate,
+}
+
+/// Why [`parse_image`] failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageError {
+    /// The section could not be found or read.
+    Section(SectionError),
+    /// The section's text was rejected by [`parse`].
+    Text(SbatError),
+}
+
+/// The raw bytes of the `.sbat` section of a PE image: the file range `PointerToRawData ..
+/// PointerToRawData + SizeOfRawData` (padding included; [`parse`] ignores trailing NULs).
+///
+/// The name must be exactly `.sbat` (the eight-byte field is NUL padded, so `.sbatx` does not match).
+/// A section with `SizeOfRawData` zero gives an empty slice. Only the headers and the section table
+/// are read, not the certificate table, so an image whose signature block is odd still gives its
+/// section. Nothing is judged: whether the metadata is acceptable is `sbkit`'s.
+///
+/// # Errors
+///
+/// See [`SectionError`].
+pub fn section(image: &[u8]) -> Result<&[u8], SectionError> {
+    let limits = Limits::default();
+    let headers = Headers::parse(image, &limits).map_err(SectionError::Pe)?;
+    let table = SectionTable::parse(
+        image,
+        headers.section_table_offset(),
+        headers.number_of_sections(),
+        &limits,
+    )
+    .map_err(SectionError::Pe)?;
+    let mut named = table
+        .sections()
+        .iter()
+        .filter(|s| s.name_bytes() == SECTION_NAME);
+    let found = named.next().ok_or(SectionError::Missing)?;
+    if named.next().is_some() {
+        return Err(SectionError::Duplicate);
+    }
+    if !found.reads_file_bytes() {
+        return Ok(&[]);
+    }
+    let range = found.raw_range();
+    bytes::slice(image, range.start, range.end - range.start).map_err(SectionError::Pe)
+}
+
+/// [`section`] then [`parse`].
+///
+/// # Errors
+///
+/// See [`ImageError`].
+pub fn parse_image(image: &[u8]) -> Result<Vec<Entry<'_>>, ImageError> {
+    let text = section(image).map_err(ImageError::Section)?;
+    parse(text).map_err(ImageError::Text)
 }

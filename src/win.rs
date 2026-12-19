@@ -85,3 +85,58 @@ pub fn lookup(volume: Volume, path: &str) -> Option<Artifact> {
         .into_iter()
         .find(|a| a.volume() == volume && a.path().eq_ignore_ascii_case(path))
 }
+
+/// What kind of image the PE Subsystem field says it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    /// Subsystem 16, `IMAGE_SUBSYSTEM_WINDOWS_BOOT_APPLICATION` (`bootmgr.efi`, `winload.efi`,
+    /// `memtest.efi` carry it on a real Windows image).
+    WindowsBootApplication,
+    /// Subsystem 10 to 13, the EFI values (`bootmgfw.efi` on a real image is 10).
+    Efi,
+    /// Any other Subsystem value.
+    Other,
+}
+
+/// The facts of a PE image's headers that tell a Windows boot file from another image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Described {
+    /// The raw COFF Machine field.
+    pub machine: u16,
+    /// Its name, for the values `pekit` names.
+    pub machine_name: Option<&'static str>,
+    /// The raw Subsystem field.
+    pub subsystem: u16,
+    /// Its name, for the values `pekit` names.
+    pub subsystem_name: Option<&'static str>,
+    /// The class of the Subsystem value.
+    pub class: Class,
+}
+
+/// Describe a PE image by its Machine and Subsystem fields.
+///
+/// This says what the headers declare, never that the file is Microsoft's: `bootmgfw.efi` and
+/// `BOOTX64.EFI` are told apart by hashing the bytes (the caller holds them and brings the hash;
+/// this crate has none), and whether the signature is trusted is `sbkit`'s. Only `pekit`'s header
+/// parse is run, so a bad certificate table does not hide the fields.
+///
+/// # Errors
+///
+/// `pekit`'s refusal of the headers.
+pub fn identify(image: &[u8]) -> Result<Described, pekit::Error> {
+    let h = pekit::header::Headers::parse(image, &pekit::Limits::default())?;
+    let class = if h.subsystem() == 16 {
+        Class::WindowsBootApplication
+    } else if h.is_efi() {
+        Class::Efi
+    } else {
+        Class::Other
+    };
+    Ok(Described {
+        machine: h.machine(),
+        machine_name: h.machine_name(),
+        subsystem: h.subsystem(),
+        subsystem_name: h.subsystem_name(),
+        class,
+    })
+}

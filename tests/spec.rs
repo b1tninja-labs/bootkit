@@ -38,6 +38,7 @@ const LOCAL: &[&str] = &[
     "`iso9660`",
     "`ntfskit`",
     "`efikit`",
+    "`pekit`",
     "`sbkit`",
     "`PLAN.md`",
     "`AGENTS.md`",

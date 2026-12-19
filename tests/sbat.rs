@@ -2,6 +2,9 @@
 
 use bootkit::sbat::{self, SbatError};
 
+mod common;
+use common::{AMD64, Sec, build, name};
+
 #[test]
 fn sbat_csv() {
     // Examples printed in shim SBAT.md: a .sbat section and a SbatLevel payload.
@@ -46,8 +49,141 @@ fn sbat_csv() {
 }
 
 #[test]
-#[ignore = "sbat.section: not built; see ROADMAP.md"]
-fn sbat_section() {}
+fn sbat_section() {
+    let text = b"sbat,1,SBAT Version,sbat,1,u\ngrub,2\n";
+    let img = build(
+        AMD64,
+        10,
+        &[
+            Sec {
+                name: name(".text"),
+                data: b"code",
+            },
+            Sec {
+                name: name(".sbat"),
+                data: text,
+            },
+        ],
+    );
+    // The raw range is returned whole: the text and the zero padding to the file alignment.
+    let raw = sbat::section(&img).unwrap();
+    assert_eq!(raw.len(), 0x200);
+    assert_eq!(&raw[..text.len()], text);
+    assert!(raw[text.len()..].iter().all(|&b| b == 0));
+    let v = sbat::parse_image(&img).unwrap();
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[1].component, v[1].generation), ("grub", 2));
+
+    // Name matching is exact: neither a longer name nor a different case is `.sbat`.
+    for n in [".sbatx", ".SBAT", "sbat", ".sba", ".sbat.x"] {
+        let img = build(
+            AMD64,
+            10,
+            &[Sec {
+                name: name(n),
+                data: text,
+            }],
+        );
+        assert_eq!(sbat::section(&img), Err(sbat::SectionError::Missing), "{n}");
+    }
+    // A name that fills all eight bytes has no terminator and is not `.sbat`.
+    let img = build(
+        AMD64,
+        10,
+        &[Sec {
+            name: *b".sbat123",
+            data: text,
+        }],
+    );
+    assert_eq!(sbat::section(&img), Err(sbat::SectionError::Missing));
+    // Two sections of that name: none is chosen.
+    let img = build(
+        AMD64,
+        10,
+        &[
+            Sec {
+                name: name(".sbat"),
+                data: text,
+            },
+            Sec {
+                name: name(".sbat"),
+                data: text,
+            },
+        ],
+    );
+    assert_eq!(sbat::section(&img), Err(sbat::SectionError::Duplicate));
+    // An empty section is an empty slice and no entries.
+    let img = build(
+        AMD64,
+        10,
+        &[Sec {
+            name: name(".sbat"),
+            data: b"",
+        }],
+    );
+    assert_eq!(sbat::section(&img), Ok(&[][..]));
+    assert_eq!(sbat::parse_image(&img), Ok(vec![]));
+    // The section's text is still judged by `parse`.
+    let img = build(
+        AMD64,
+        10,
+        &[Sec {
+            name: name(".sbat"),
+            data: b"grub,x\n",
+        }],
+    );
+    assert_eq!(
+        sbat::parse_image(&img),
+        Err(sbat::ImageError::Text(sbat::SbatError::BadGeneration(1)))
+    );
+}
+
+#[test]
+fn sbat_section_hostile() {
+    let text = b"sbat,1\n";
+    let img = build(
+        AMD64,
+        10,
+        &[Sec {
+            name: name(".sbat"),
+            data: text,
+        }],
+    );
+    let table = 0x84 + 20 + 112;
+    // Every prefix: an error or the text, never a panic; a cut inside the data is refused.
+    for n in 0..=img.len() {
+        let r = sbat::section(&img[..n]);
+        if n < img.len() {
+            assert!(r.is_err(), "prefix {n}");
+        }
+    }
+    // SizeOfRawData and PointerToRawData of u32::MAX: refused, not allocated or sliced.
+    for (at, v) in [
+        (table + 16, u32::MAX),
+        (table + 20, u32::MAX),
+        (table + 20, 0x201),
+    ] {
+        let mut bad = img.clone();
+        bad[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        assert!(sbat::section(&bad).is_err(), "{at} {v:#x}");
+    }
+    // A raw size of zero ignores the pointer, as pekit documents.
+    let mut zero = img.clone();
+    zero[table + 16..table + 20].copy_from_slice(&0u32.to_le_bytes());
+    zero[table + 20..table + 24].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(sbat::section(&zero), Ok(&[][..]));
+    // A huge declared section count: refused by pekit's cap.
+    let mut many = img.clone();
+    many[0x84 + 2..0x84 + 4].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert!(sbat::section(&many).is_err());
+    // A table that claims more sections than the buffer holds.
+    let mut some = img[..table + 40].to_vec();
+    some[0x84 + 2..0x84 + 4].copy_from_slice(&90u16.to_le_bytes());
+    assert!(sbat::section(&some).is_err());
+    // Not a PE at all.
+    assert!(sbat::section(&[]).is_err());
+    assert!(sbat::section(&[0xFF; 512]).is_err());
+}
 
 #[test]
 fn sbat_level() {

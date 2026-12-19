@@ -56,7 +56,9 @@ release; if a test ever needs a real boot sector or image, keep it out of the pa
 (Already done 2026-12-05: `bootkit-cli` carries `version = "0.1.0"` next to its path.)
 
 - `bootkit-cli/Cargo.toml`: `bootkit = { path = "..", version = "0.1.0" }`; publish `bootkit` first.
-- `bootkit` has no dependency at all, and its dev-dependencies are none. Neighbour crates (`pekit`, `diskkit`,
+- (Unreleased, since owner decision D2 on 2026-12-19: `bootkit` depends on `pekit` 0.1.0, which is on the index, so the
+  order below is unchanged; 0.1.0 as published had no dependency.) `bootkit` 0.1.0 has no dependency at all, and its
+  dev-dependencies are none. Neighbour crates (`pekit`, `diskkit`,
   `efikit`, ...) are not dependencies; if a later row adds one, it must be published first.
 
 ## Publish order

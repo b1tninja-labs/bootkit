@@ -4,6 +4,13 @@
 
 Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is still 0.1.0.
 
+- `pekit` 0.1.0 is now a dependency (owner decision D2; crates.io, Apache-2.0, `no_std`, no features, MSRV 1.85): PE headers
+  and the section table are `pekit`'s, not re-parsed here (`docs/layout.md`, "Dependencies").
+- `sbat::section` and `sbat::parse_image`: the `.sbat` section of a PE image, found by the exact name through `pekit`'s
+  section table (`pekit` has no lookup by name), and parsed. Two sections of that name are an error. A bad certificate
+  table does not hide it.
+- `win::identify`: a PE image described by its Machine and Subsystem fields (16 Windows boot application, 10 to 13 EFI).
+  Subsystem 16 is `winload.efi`'s and `bootmgr.efi`'s, not `bootmgfw.efi`'s (10).
 - `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
   section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.

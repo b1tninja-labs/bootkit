@@ -2,6 +2,9 @@
 
 use bootkit::win::{self, Artifact, Volume};
 
+mod common;
+use common::{AMD64, Sec, build, name};
+
 #[test]
 fn win_paths() {
     use Volume::{SystemPartition as Esp, WindowsPartition as Os};
@@ -52,8 +55,50 @@ fn win_paths() {
 }
 
 #[test]
-#[ignore = "win.bootmgr.identify: not built; see ROADMAP.md"]
-fn win_bootmgr_identify() {}
+fn win_bootmgr_identify() {
+    use win::Class;
+    // Subsystem 16 is the Windows boot application of `winload.efi`; 10 is the EFI application of
+    // `bootmgfw.efi` on the real image (pekit `efi.real-image`).
+    let cases = [
+        (
+            16,
+            Class::WindowsBootApplication,
+            Some("WINDOWS_BOOT_APPLICATION"),
+        ),
+        (10, Class::Efi, Some("EFI_APPLICATION")),
+        (13, Class::Efi, Some("EFI_ROM")),
+        (14, Class::Other, Some("XBOX")),
+        (15, Class::Other, None),
+        (9, Class::Other, Some("WINDOWS_CE_GUI")),
+    ];
+    for (sub, class, sub_name) in cases {
+        let d = win::identify(&build(AMD64, sub, &[])).unwrap();
+        assert_eq!(
+            (d.subsystem, d.class, d.subsystem_name),
+            (sub, class, sub_name)
+        );
+        assert_eq!((d.machine, d.machine_name), (AMD64, Some("AMD64")));
+    }
+    let d = win::identify(&build(0xAA64, 10, &[])).unwrap();
+    assert_eq!((d.machine, d.machine_name), (0xAA64, Some("ARM64")));
+    let d = win::identify(&build(0x1234, 10, &[])).unwrap();
+    assert_eq!((d.machine, d.machine_name), (0x1234, None));
+    // Headers only: a section whose data is missing does not hide the fields.
+    let img = build(
+        AMD64,
+        16,
+        &[Sec {
+            name: name(".text"),
+            data: b"x",
+        }],
+    );
+    assert!(win::identify(&img[..0x200]).is_ok());
+    // Hostile input is an error, never a panic.
+    for n in 0..0x100 {
+        assert!(win::identify(&img[..n]).is_err(), "prefix {n}");
+    }
+    assert!(win::identify(&[0xFF; 512]).is_err());
+}
 
 #[test]
 #[ignore = "win.bcd.hive: not built; see ROADMAP.md"]
