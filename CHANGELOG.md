@@ -26,6 +26,12 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   overlapping pair. New optional dependency `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85), added because the owner
   answered D2 yes and the records must be read by their owner and not re-parsed here; it is behind a feature because
   it is not `no_std`. The default library has no dependency. No isohybrid detection: no source read (`mbr.isohybrid`).
+- `bootkit-cli sbat` reads the `.sbat` section of a PE image (`cli.sbat-image`): an `MZ` header not followed by a comma
+  selects the image path, anything else is text as before. No such section is the error kind `missing_section`, two are
+  `duplicate_section` (exit 2). The image is read whole, up to `--max-bytes`.
+- `bootkit-cli identify <path>` (`cli.identify`): Machine, Subsystem and class of a PE image, from `win::identify`.
+- `bootkit-cli sector` adds `fat_boot_code` for a FAT volume boot record, and `hybrid_mbr` when `bootkit-cli` is built with
+  the new off-by-default feature `mbr-records` (`cli.sector-records`). A sector that is neither prints what it did.
 - `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
   section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
@@ -51,7 +57,7 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   does: CR ends a line, a tab separates, white space before the key is dropped and nothing after a NUL byte
   is read. `loader::parse` also removes trailing white space and one pair of quotes around a value; entry
   values stay literal, as the Boot Loader Specification says.
-- `ROADMAP.md` (47 rows, 35 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (50 rows, 39 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

@@ -181,7 +181,7 @@ fn hostile_input_never_crashes_and_output_is_bounded() {
     for (i, data) in [noise, nasty].iter().enumerate() {
         let p = tmp.file(&format!("in{i}"), data);
         for cmd in [
-            "sector", "entry", "sbat", "loader", "grub", "grubenv", "eltorito",
+            "sector", "entry", "sbat", "identify", "loader", "grub", "grubenv", "eltorito",
         ] {
             let o = run(&[cmd, &p]);
             let code = o.status.code().unwrap();
@@ -446,5 +446,513 @@ fn grubenv_hostile_blocks_never_crash_and_output_stays_linear() {
         let t = run(&["grubenv", "--text", &tmp.file(&format!("t{i}"), data)]);
         assert_eq!(t.status.code(), Some(0));
         assert!(t.stdout.len() <= data.len() * 8 + 4096);
+    }
+}
+
+// ---- PE images (`sbat`, `identify`) and the FAT and hybrid reports of `sector` ----
+
+fn put16(b: &mut [u8], at: usize, v: u16) {
+    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put32(b: &mut [u8], at: usize, v: u32) {
+    b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+const AMD64: u16 = 0x8664;
+
+/// A minimal PE32+ image built by hand: DOS pointer at 0x3C, `PE\0\0` at 0x80, a COFF header, a 112-byte optional
+/// header with no data directories, the section headers, then each section's raw data from 0x200 on (padded to 0x200).
+/// Field offsets are those `pekit` records as P3, P9 and P15 in its `docs/sources.md`; the builder is a copy of the
+/// idea in the library's `tests/common/mod.rs`, which this crate's tests do not depend on.
+fn pe(machine: u16, subsystem: u16, sections: &[(&str, &[u8])]) -> Vec<u8> {
+    let count = u32::try_from(sections.len()).unwrap();
+    let mut b = vec![0u8; 0x200];
+    b[..2].copy_from_slice(b"MZ");
+    put32(&mut b, 0x3C, 0x80);
+    b[0x80..0x84].copy_from_slice(b"PE\0\0");
+    let coff = 0x84;
+    put16(&mut b, coff, machine);
+    put16(&mut b, coff + 2, u16::try_from(sections.len()).unwrap());
+    put16(&mut b, coff + 16, 112);
+    let opt = coff + 20;
+    put16(&mut b, opt, 0x20B);
+    put32(&mut b, opt + 32, 0x1000); // SectionAlignment
+    put32(&mut b, opt + 36, 0x200); // FileAlignment
+    put32(&mut b, opt + 56, 0x1000 * (count + 1)); // SizeOfImage
+    put32(&mut b, opt + 60, 0x200); // SizeOfHeaders
+    put16(&mut b, opt + 68, subsystem);
+    let table = opt + 112;
+    let mut next = 0x200usize;
+    for (i, (name, data)) in sections.iter().enumerate() {
+        let h = table + 40 * i;
+        b[h..h + name.len()].copy_from_slice(name.as_bytes());
+        let raw = data.len().div_ceil(0x200) * 0x200;
+        put32(&mut b, h + 8, u32::try_from(data.len()).unwrap());
+        put32(&mut b, h + 12, 0x1000 * (u32::try_from(i).unwrap() + 1));
+        put32(&mut b, h + 16, u32::try_from(raw).unwrap());
+        put32(&mut b, h + 20, u32::try_from(next).unwrap());
+        next += raw;
+    }
+    for (_, data) in sections {
+        let mut d = data.to_vec();
+        d.resize(data.len().div_ceil(0x200) * 0x200, 0);
+        b.extend_from_slice(&d);
+    }
+    b
+}
+
+const SBAT_TEXT: &[u8] =
+    b"sbat,1,SBAT Version,sbat,1,https://example.org\ngrub,2,Vendor,grub2,2.06,http://x\n";
+
+#[test]
+fn sbat_reads_the_sbat_section_of_a_pe_image() {
+    let tmp = Tmp::new("sbat-pe");
+    // padding after the text (the raw size is rounded up to 0x200) is not part of it
+    let img = pe(AMD64, 10, &[(".text", &[0x90; 40]), (".sbat", SBAT_TEXT)]);
+    let p = tmp.file("shim.efi", &img);
+    let o = run(&["sbat", &p]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let s = out(&o);
+    assert!(
+        s.starts_with("{\"ok\":true,\"kind\":\"sbat\",\"source\":\"pe_section\",\"entries\":["),
+        "{s}"
+    );
+    assert!(
+        s.contains("{\"component\":\"sbat\",\"generation\":1,\"vendor_name\":\"SBAT Version\",\"package_name\":\"sbat\",\"version\":\"1\",\"url\":\"https://example.org\"}"),
+        "{s}"
+    );
+    assert!(s.contains("\"component\":\"grub\",\"generation\":2"), "{s}");
+    assert_eq!(s.matches("\"component\"").count(), 2, "{s}");
+    let t = out(&run(&["sbat", "--text", &p]));
+    assert_eq!(t, "sbat generation 1\ngrub generation 2\n");
+    // an empty section is no entries, not an error
+    let empty = tmp.file("empty.efi", &pe(AMD64, 10, &[(".sbat", b"")]));
+    assert_eq!(
+        out(&run(&["sbat", &empty])),
+        "{\"ok\":true,\"kind\":\"sbat\",\"source\":\"pe_section\",\"entries\":[]}\n"
+    );
+}
+
+#[test]
+fn sbat_names_a_missing_a_duplicate_and_a_bad_section() {
+    let tmp = Tmp::new("sbat-pe-errors");
+    let kind_of = |img: &[u8], name: &str| {
+        let o = run(&["sbat", &tmp.file(name, img)]);
+        (o.status.code(), out(&o))
+    };
+    // no section, and names that only look like `.sbat`
+    for (i, name) in [".text", ".sbatx", ".SBAT", "sbat", ".sba"]
+        .into_iter()
+        .enumerate()
+    {
+        let (code, s) = kind_of(&pe(AMD64, 10, &[(name, SBAT_TEXT)]), &format!("m{i}"));
+        assert_eq!(code, Some(2), "{name}");
+        assert!(
+            s.starts_with("{\"ok\":false,\"error\":{\"kind\":\"missing_section\","),
+            "{name}: {s}"
+        );
+    }
+    let (code, s) = kind_of(&pe(AMD64, 10, &[]), "none");
+    assert_eq!(code, Some(2));
+    assert!(s.contains("\"kind\":\"missing_section\""), "{s}");
+    // two sections of that name: none is chosen
+    let (code, s) = kind_of(
+        &pe(AMD64, 10, &[(".sbat", SBAT_TEXT), (".sbat", b"x,9\n")]),
+        "dup",
+    );
+    assert_eq!(code, Some(2));
+    assert!(
+        s.starts_with("{\"ok\":false,\"error\":{\"kind\":\"duplicate_section\","),
+        "{s}"
+    );
+    assert!(!s.contains("\"component\""), "{s}");
+    // a section whose text is not SBAT is `invalid`, and so is an image whose headers are cut off
+    let (code, s) = kind_of(&pe(AMD64, 10, &[(".sbat", b"sbat\n")]), "text");
+    assert_eq!(code, Some(2));
+    assert!(s.contains("\"kind\":\"invalid\""), "{s}");
+    let img = pe(AMD64, 10, &[(".sbat", SBAT_TEXT)]);
+    let (code, s) = kind_of(&img[..0x100], "cut");
+    assert_eq!(code, Some(2));
+    assert!(s.contains("\"kind\":\"invalid\""), "{s}");
+    // a section whose raw range lies past the end of the file
+    let (code, s) = kind_of(&img[..0x300], "past");
+    assert_eq!(code, Some(2), "{s}");
+    assert!(s.contains("\"kind\":\"invalid\""), "{s}");
+    // a bare `MZ` is an image that is not one
+    let (code, s) = kind_of(b"MZ", "bare");
+    assert_eq!(code, Some(2));
+    assert!(s.contains("\"kind\":\"invalid\""), "{s}");
+}
+
+#[test]
+fn sbat_text_is_not_mistaken_for_an_image() {
+    let tmp = Tmp::new("sbat-text");
+    // a component named `MZ` is text: `MZ` followed by a comma is not taken for a DOS header
+    let o = run(&["sbat", &tmp.file("mz", b"MZ,3,V\nsbat,1\n")]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(
+        out(&o),
+        "{\"ok\":true,\"kind\":\"sbat\",\"entries\":[{\"component\":\"MZ\",\"generation\":3,\"vendor_name\":\"V\",\"package_name\":null,\"version\":null,\"url\":null},{\"component\":\"sbat\",\"generation\":1,\"vendor_name\":null,\"package_name\":null,\"version\":null,\"url\":null}]}\n"
+    );
+    // the text form has no `source` key, as before
+    let s = out(&run(&["sbat", &tmp.file("t", b"sbat,1\n")]));
+    assert!(!s.contains("source"), "{s}");
+    // an image is not text: handing one to the text reader would be an ASCII error, the image path reads it
+    let img = pe(AMD64, 10, &[(".sbat", b"sbat,1\n")]);
+    assert_eq!(run(&["sbat", &tmp.file("i", &img)]).status.code(), Some(0));
+}
+
+#[test]
+fn identify_describes_the_headers_of_a_pe_image() {
+    let tmp = Tmp::new("identify");
+    let p = tmp.file("winload.efi", &pe(AMD64, 16, &[]));
+    let o = run(&["identify", &p]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(
+        out(&o),
+        "{\"ok\":true,\"kind\":\"identify\",\"machine\":34404,\"machine_name\":\"AMD64\",\"subsystem\":16,\"subsystem_name\":\"WINDOWS_BOOT_APPLICATION\",\"class\":\"WindowsBootApplication\"}\n"
+    );
+    assert_eq!(
+        out(&run(&["identify", "--text", &p])),
+        "machine: 0x8664 (AMD64)\nsubsystem: 16 (WINDOWS_BOOT_APPLICATION)\nclass: WindowsBootApplication\n"
+    );
+    // the EFI subsystems are a class of their own, and an unnamed value has no name
+    let s = out(&run(&["identify", &tmp.file("efi", &pe(0xAA64, 10, &[]))]));
+    assert!(
+        s.contains("\"machine_name\":\"ARM64\",\"subsystem\":10,\"subsystem_name\":\"EFI_APPLICATION\",\"class\":\"Efi\""),
+        "{s}"
+    );
+    let q = tmp.file("odd", &pe(0x1234, 15, &[]));
+    let s = out(&run(&["identify", &q]));
+    assert!(
+        s.contains("\"machine\":4660,\"machine_name\":null,\"subsystem\":15,\"subsystem_name\":null,\"class\":\"Other\""),
+        "{s}"
+    );
+    assert!(out(&run(&["identify", "--text", &q])).contains("(unnamed)"));
+    // not an image: `invalid`, and a missing file is `io`
+    for (name, data) in [("zero", vec![0u8; 600]), ("short", b"MZ".to_vec())] {
+        let o = run(&["identify", &tmp.file(name, &data)]);
+        assert_eq!(o.status.code(), Some(2), "{name}");
+        assert!(out(&o).contains("\"kind\":\"invalid\""), "{name}");
+    }
+    let dir = tmp.0.to_str().unwrap();
+    assert_eq!(
+        run(&["identify", &format!("{dir}/missing")]).status.code(),
+        Some(4)
+    );
+    assert_eq!(run(&["identify"]).status.code(), Some(4));
+}
+
+#[test]
+fn pe_commands_are_bounded_by_max_bytes() {
+    let tmp = Tmp::new("pe-limit");
+    let img = pe(AMD64, 10, &[(".sbat", SBAT_TEXT)]);
+    let p = tmp.file("a.efi", &img);
+    let len = img.len().to_string();
+    let below = (img.len() - 1).to_string();
+    for cmd in ["sbat", "identify"] {
+        assert_eq!(
+            run(&[cmd, "--max-bytes", &len, &p]).status.code(),
+            Some(0),
+            "{cmd}"
+        );
+        let o = run(&[cmd, "--max-bytes", &below, &p]);
+        assert_eq!(o.status.code(), Some(3), "{cmd}: never truncated to fit");
+        assert!(out(&o).contains("\"kind\":\"limit\""), "{cmd}");
+    }
+    // the default cap lets a typical image through only when it fits; a 2 MiB image is over it
+    let mut big = pe(AMD64, 10, &[(".sbat", SBAT_TEXT)]);
+    big.resize(2 << 20, 0);
+    let bp = tmp.file("big.efi", &big);
+    assert_eq!(run(&["identify", &bp]).status.code(), Some(3));
+    assert_eq!(
+        run(&["identify", "--max-bytes", "4194304", &bp])
+            .status
+            .code(),
+        Some(0)
+    );
+}
+
+#[test]
+fn pe_hostile_input_never_crashes_and_output_is_bounded() {
+    let tmp = Tmp::new("pe-hostile");
+    let img = pe(AMD64, 10, &[(".text", &[0xCC; 700]), (".sbat", SBAT_TEXT)]);
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    // every cut around the headers and the section data
+    for n in [
+        0usize,
+        2,
+        0x3C,
+        0x80,
+        0x98,
+        0x100,
+        0x1FF,
+        0x200,
+        0x500,
+        img.len() - 1,
+    ] {
+        inputs.push(img[..n.min(img.len())].to_vec());
+    }
+    // one field at a time set to an extreme: e_lfanew, the section count, the optional header size, a
+    // section's raw size and pointer, and the raw size on the `.sbat` header itself
+    let table = 0x84 + 20 + 112;
+    for (at, wide) in [
+        (0x3C, true),
+        (0x86, false),
+        (0x84 + 16, false),
+        (table + 16, true),
+        (table + 20, true),
+        (table + 40 + 16, true),
+        (table + 40 + 20, true),
+    ] {
+        let mut m = img.clone();
+        if wide {
+            put32(&mut m, at, u32::MAX);
+        } else {
+            put16(&mut m, at, u16::MAX);
+        }
+        inputs.push(m);
+    }
+    // 'MZ' then noise, and a section that is a megabyte of NUL padding (text that is all padding)
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut noise = b"MZ".to_vec();
+    for _ in 0..60_000 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        noise.push(state.to_le_bytes()[0]);
+    }
+    inputs.push(noise);
+    inputs.push(pe(AMD64, 10, &[(".sbat", &vec![0u8; 900_000])]));
+    // 20,000 one-field lines: a fixed amount of output per line, so at most a fixed multiple of the input
+    inputs.push(pe(AMD64, 10, &[(".sbat", &b"a,1\n".repeat(20_000))]));
+    for (i, data) in inputs.iter().enumerate() {
+        let p = tmp.file(&format!("in{i}"), data);
+        for cmd in ["sbat", "identify"] {
+            // the human view too, for the inputs that print something
+            for text in [false, i + 3 >= inputs.len()] {
+                let args: Vec<&str> = if text {
+                    vec![cmd, "--text", &p]
+                } else {
+                    vec![cmd, &p]
+                };
+                let o = run(&args);
+                let code = o.status.code().unwrap();
+                assert!(matches!(code, 0 | 2), "{cmd} on input {i}: exit {code}");
+                assert!(
+                    o.stdout.len() <= data.len() * 40 + 4096,
+                    "{cmd} on input {i}: output {} bytes",
+                    o.stdout.len()
+                );
+                let s = out(&o);
+                if !text {
+                    assert!(s.starts_with('{') && s.ends_with("}\n"), "{cmd} {i}");
+                    assert_eq!(s.matches('\n').count(), 1, "{cmd} {i}: one line");
+                }
+            }
+        }
+    }
+}
+
+fn fat_base(rsvd: u16, root_ent: u16, media: u8) -> [u8; 512] {
+    let mut s = [0u8; 512];
+    s[0..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+    s[3..11].copy_from_slice(b"MSWIN4.1");
+    put16(&mut s, 11, 512);
+    s[13] = 1;
+    put16(&mut s, 14, rsvd);
+    s[16] = 2;
+    put16(&mut s, 17, root_ent);
+    s[21] = media;
+    s[510] = 0x55;
+    s[511] = 0xAA;
+    s
+}
+
+/// 2,847 data clusters: FAT12 (fatgen103 geometry, as in the library's `tests/vbr.rs`).
+fn fat12() -> [u8; 512] {
+    let mut s = fat_base(1, 224, 0xF0);
+    put16(&mut s, 19, 2880);
+    put16(&mut s, 22, 9);
+    s[54..62].copy_from_slice(b"FAT12   ");
+    s
+}
+
+/// 9,971 data clusters: FAT16.
+fn fat16() -> [u8; 512] {
+    let mut s = fat_base(1, 512, 0xF8);
+    s[13] = 4;
+    put16(&mut s, 19, 40000);
+    put16(&mut s, 22, 40);
+    s[54..62].copy_from_slice(b"FAT16   ");
+    s
+}
+
+/// 68,768 data clusters: FAT32; only its first sector is supplied.
+fn fat32() -> [u8; 512] {
+    let mut s = fat_base(32, 0, 0xF8);
+    put32(&mut s, 32, 70000);
+    put32(&mut s, 36, 600);
+    put32(&mut s, 44, 2);
+    put16(&mut s, 48, 1);
+    put16(&mut s, 50, 6);
+    s[82..90].copy_from_slice(b"FAT32   ");
+    s
+}
+
+#[test]
+fn sector_adds_the_fat_boot_code_extent_and_nothing_else_changes() {
+    let tmp = Tmp::new("sector-fat");
+    // FAT12 and FAT16: the code starts at 62; the bytes at 54..62 are `BS_FilSysType`, not code
+    for (name, mut s, kind) in [("12", fat12(), "Fat12"), ("16", fat16(), "Fat16")] {
+        let none = out(&run(&["sector", &tmp.file(name, &s)]));
+        assert!(
+            none.ends_with(&format!(
+                "\"code_extent\":[0,61],\"fat_boot_code\":{{\"kind\":\"{kind}\",\"code_start\":62,\"code_end\":510,\"extent\":null}}}}\n"
+            )),
+            "{none}"
+        );
+        s[100] = 0xCD;
+        s[300] = 0x01;
+        let q = tmp.file(&format!("{name}c"), &s);
+        let j = out(&run(&["sector", &q]));
+        assert!(
+            j.contains(&format!(
+                "\"fat_boot_code\":{{\"kind\":\"{kind}\",\"code_start\":62,\"code_end\":510,\"extent\":[100,300]}}"
+            )),
+            "{j}"
+        );
+        // the existing fields are those the first 440 bytes always gave, and are still where they were
+        assert!(
+            j.starts_with("{\"ok\":true,\"kind\":\"sector\",\"signature_ok\":true,\"jump\":\"ShortWithNop\",\"oem_name_ascii\":\"MSWIN4.1\","),
+            "{j}"
+        );
+        assert!(j.contains("\"code_extent\":[0,300]"), "{j}");
+        let t = out(&run(&["sector", "--text", &q]));
+        assert!(
+            t.ends_with(&format!(
+                "FAT volume boot record ({kind}): boot code 62..510, non-zero code: offsets 100..=300\n"
+            )),
+            "{t}"
+        );
+        assert!(t.contains("non-zero code in first 440 bytes"), "{t}");
+    }
+    // FAT32: the code starts at 90, decided by the cluster count of this one sector
+    let mut s = fat32();
+    s[88] = 0xFF; // inside the FAT32 BPB tail, not code
+    s[89] = 0xFF;
+    s[90] = 0x42;
+    let j = out(&run(&["sector", &tmp.file("32", &s)]));
+    assert!(
+        j.contains("\"fat_boot_code\":{\"kind\":\"Fat32\",\"code_start\":90,\"code_end\":510,\"extent\":[90,90]}"),
+        "{j}"
+    );
+    // a sector that is not a FAT volume boot record gets no new key, whatever else it is
+    let mut ntfs = vec![0u8; 512];
+    ntfs[..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+    ntfs[3..11].copy_from_slice(b"NTFS    ");
+    ntfs[510] = 0x55;
+    ntfs[511] = 0xAA;
+    for (name, data) in [("ntfs", ntfs), ("zero", vec![0u8; 512])] {
+        let o = run(&["sector", &tmp.file(name, &data)]);
+        let s = out(&o);
+        assert_eq!(o.status.code(), Some(0), "{name}");
+        assert!(!s.contains("fat_boot_code"), "{name}: {s}");
+        assert!(s.ends_with("}\n") && !s.ends_with("}}\n"), "{name}: {s}");
+        assert!(
+            !out(&run(&["sector", "--text", &tmp.file(name, &data)])).contains("FAT volume"),
+            "{name}"
+        );
+    }
+    // a FAT sector read from a larger image is read from its first 512 bytes
+    let mut big = fat16().to_vec();
+    big.resize(3_000_000, 0xAA);
+    let o = run(&["sector", &tmp.file("big", &big)]);
+    assert!(out(&o).contains("\"kind\":\"Fat16\""), "{}", out(&o));
+}
+
+/// A block 0 with the 0xAA55 signature and `(slot, os_type, start, size)` records.
+fn mbr_sector(records: &[(usize, u8, u32, u32)]) -> Vec<u8> {
+    let mut s = vec![0u8; 512];
+    s[510] = 0x55;
+    s[511] = 0xAA;
+    for &(slot, os, start, size) in records {
+        let at = 446 + slot * 16;
+        s[at + 4] = os;
+        s[at + 8..at + 12].copy_from_slice(&start.to_le_bytes());
+        s[at + 12..at + 16].copy_from_slice(&size.to_le_bytes());
+    }
+    s
+}
+
+#[cfg(feature = "mbr-records")]
+#[test]
+fn sector_reports_a_hybrid_mbr_when_the_feature_is_on() {
+    let tmp = Tmp::new("sector-hybrid");
+    let mut blk = mbr_sector(&[(0, 0xEE, 1, 100), (1, 0x83, 200, 50), (3, 0x07, 300, 10)]);
+    blk[446 + 16] = 0x80; // boot indicator of slot 1
+    let path = tmp.file("hybrid", &blk);
+    let json = out(&run(&["sector", &path]));
+    assert!(
+        json.ends_with(
+            "\"code_extent\":null,\"hybrid_mbr\":{\"protective_slot\":0,\"others\":[{\"slot\":1,\"os_type\":131,\"boot_indicator\":128,\"starting_lba\":200,\"size_in_lba\":50},{\"slot\":3,\"os_type\":7,\"boot_indicator\":0,\"starting_lba\":300,\"size_in_lba\":10}],\"overlap\":null}}\n"
+        ),
+        "{json}"
+    );
+    let text = out(&run(&["sector", "--text", &path]));
+    assert!(
+        text.ends_with(
+            "hybrid MBR: protective record in slot 0, 2 other used record(s), overlap: none found\n  slot 1: type 0x83, start 200, size 50\n  slot 3: type 0x07, start 300, size 10\n"
+        ),
+        "{text}"
+    );
+    // the protective record need not be first: its slot is reported, and the others exclude it
+    let slot2 = mbr_sector(&[(0, 0x83, 200, 50), (2, 0xEE, 1, 100)]);
+    let json = out(&run(&["sector", &tmp.file("slot2", &slot2)]));
+    assert!(
+        json.contains("\"protective_slot\":2,\"others\":[{\"slot\":0,"),
+        "{json}"
+    );
+    // the first overlapping pair is named
+    let ovl = mbr_sector(&[(0, 0xEE, 1, 100), (1, 0x83, 50, 100)]);
+    let json = out(&run(&["sector", &tmp.file("overlap", &ovl)]));
+    assert!(json.contains("\"overlap\":[0,1]"), "{json}");
+    // a protective MBR on its own, and an ordinary MBR, are not reported
+    for (name, data) in [
+        ("protective", mbr_sector(&[(0, 0xEE, 1, 0xFFFF_FFFF)])),
+        ("plain", mbr_sector(&[(0, 0x83, 2048, 100)])),
+    ] {
+        let json = out(&run(&["sector", &tmp.file(name, &data)]));
+        assert!(!json.contains("hybrid_mbr"), "{name}: {json}");
+    }
+}
+
+#[cfg(not(feature = "mbr-records"))]
+#[test]
+fn sector_does_not_report_a_hybrid_mbr_without_the_feature() {
+    let tmp = Tmp::new("sector-hybrid-off");
+    let s = mbr_sector(&[(0, 0xEE, 1, 100), (1, 0x83, 200, 50)]);
+    let o = run(&["sector", &tmp.file("hybrid", &s)]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!out(&o).contains("hybrid"), "{}", out(&o));
+}
+
+#[test]
+fn sector_hostile_sectors_keep_the_output_small() {
+    let tmp = Tmp::new("sector-hostile");
+    // a FAT-looking sector with every BPB byte at an extreme, and records at their limits
+    let mut ff = vec![0xFFu8; 4096];
+    ff[510] = 0x55;
+    ff[511] = 0xAA;
+    let mut recs = mbr_sector(&[(0, 0xEE, u32::MAX, u32::MAX), (1, 0xEE, 0, u32::MAX)]);
+    recs.resize(4096, 0);
+    let mut f16 = fat16().to_vec();
+    f16[510] = 0;
+    for (name, data) in [("ff", ff), ("recs", recs), ("badsig", f16)] {
+        let o = run(&["sector", &tmp.file(name, &data)]);
+        assert_eq!(o.status.code(), Some(0), "{name}");
+        assert!(o.stdout.len() < 2048, "{name}: {} bytes", o.stdout.len());
+        assert_eq!(out(&o).matches('\n').count(), 1, "{name}");
     }
 }

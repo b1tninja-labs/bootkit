@@ -7,20 +7,28 @@
 //! Commands: `eltorito` (an ISO image: the El Torito boot record at sector 17 and its boot catalog; reads two
 //! bounded ranges. Sector 17 is counted from the start of the image, with 2048-byte sectors. El Torito puts
 //! the record at sector 17 of the **last session**, which is not looked for: on a multi-session image the
-//! answer is about the first session), `sector` (the first sector of a disk or volume: MBR boot-code region facts), `entry`
+//! answer is about the first session), `sector` (the first sector of a disk or volume: MBR boot-code region facts;
+//! when it is also a FAT volume boot record, the boot-code extent after the BPB is added as `fat_boot_code`, and with
+//! the cargo feature `mbr-records` a block 0 that carries a 0xEE record beside other used records adds `hybrid_mbr`;
+//! a sector that is neither gets exactly the fields it always had), `entry`
 //! (a Boot Loader Specification Type #1 entry; boot counting is read from the file name), `sbat`
-//! (`.sbat` or `SbatLevel` text), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
+//! (`.sbat` or `SbatLevel` text, or a PE image, told by a leading `MZ` not followed by a comma: its `.sbat`
+//! section is read; no such section is the error kind `missing_section` and two are `duplicate_section`, both
+//! exit 2), `identify` (a PE image's Machine and Subsystem fields, as `win::identify` describes them: what the
+//! header says, never whether the image is what its name claims or is trusted), `loader` (systemd-boot `loader.conf`), `grub` (a text scan of
 //! `grub.cfg`), `grubenv` (the GRUB environment block: its variables, the free space at the end and where a
 //! damaged record stopped the reading; the external block `env_block` may name is reported, never opened), `bcd` (not implemented: no hive reader exists yet, see `ROADMAP.md`).
 //!
 //! Input is bounded: at most `--max-bytes` (default 1 MiB, at most 16 MiB) are read, and a larger
 //! file is a `limit` error (`grubenv` too: the usual block is 1024 bytes, and a larger file is not one a limit of
-//! that size would let through); `sector` reads at most 4096 bytes, and `eltorito` its two
+//! that size would let through; `sbat` on an image and `identify` read the whole file the same way, so an image over
+//! the cap, often 1 MiB for a firmware boot manager, needs a larger `--max-bytes`); `sector` reads at most 4096 bytes, and `eltorito` its two
 //! fixed ranges whatever `--max-bytes` says. Output is linear in the input: a
 //! JSON string expands at most sixfold (control characters as `\u00XX`), and each parsed line adds
 //! a fixed amount of structure.
 //!
-//! Exit codes: 0 success; 2 `invalid` input (and a caught panic, with a fixed message); 3 `limit`;
+//! Exit codes: 0 success; 2 `invalid` input (kinds `invalid`, `missing_section`, `duplicate_section`; and a caught
+//! panic, with a fixed message); 3 `limit`;
 //! 4 `io` or `usage`; 5 `unsupported`. Failures print `{"ok":false,"error":{"kind":...,"message":...}}`.
 
 use std::fmt::Write as _;
@@ -28,7 +36,7 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::process::ExitCode;
 
-use bootkit::{bls, eltorito, grub, loader, sbat, sector};
+use bootkit::{bls, eltorito, grub, loader, sbat, sector, vbr, win};
 
 const DEFAULT_MAX: u64 = 1 << 20;
 const HARD_MAX: u64 = 16 << 20;
@@ -150,8 +158,8 @@ fn cmd_sector(data: &[u8]) -> Result<Report, Failure> {
     let extent = f
         .code_extent
         .map_or_else(|| "null".to_string(), |(a, b)| format!("[{a},{b}]"));
-    let json = format!(
-        "{{\"kind\":\"sector\",\"signature_ok\":{},\"jump\":{},\"oem_name_ascii\":{},\"oem_name_hex\":{},\"ntfs_oem\":{},\"disk_signature_field_hex\":{},\"code_extent\":{}}}",
+    let mut json = format!(
+        "{{\"kind\":\"sector\",\"signature_ok\":{},\"jump\":{},\"oem_name_ascii\":{},\"oem_name_hex\":{},\"ntfs_oem\":{},\"disk_signature_field_hex\":{},\"code_extent\":{}",
         f.signature_ok,
         js(&jump),
         js(&ascii_view(&f.oem_name)),
@@ -160,7 +168,7 @@ fn cmd_sector(data: &[u8]) -> Result<Report, Failure> {
         js(&hex(&f.disk_signature_field)),
         extent
     );
-    let text = format!(
+    let mut text = format!(
         "signature 0xAA55: {}\njump: {jump}\noem name (offset 3): {} ({})\nNTFS oem id: {}\nfield at 440: {}\nnon-zero code in first 440 bytes: {}\n",
         if f.signature_ok { "yes" } else { "no" },
         ascii_view(&f.oem_name),
@@ -172,7 +180,77 @@ fn cmd_sector(data: &[u8]) -> Result<Report, Failure> {
             |(a, b)| format!("offsets {a}..={b}")
         ),
     );
+    // Added only when the sector is such a record, so every other sector prints what it always did.
+    if let Ok(c) = vbr::fat_code(data) {
+        let kind = format!("{:?}", c.kind);
+        let extent = c
+            .extent
+            .map_or_else(|| "null".to_string(), |(a, b)| format!("[{a},{b}]"));
+        let _ = write!(
+            json,
+            ",\"fat_boot_code\":{{\"kind\":{},\"code_start\":{},\"code_end\":{},\"extent\":{extent}}}",
+            js(&kind),
+            c.code_start,
+            c.code_end
+        );
+        let _ = writeln!(
+            text,
+            "FAT volume boot record ({kind}): boot code {}..{}, non-zero code: {}",
+            c.code_start,
+            c.code_end,
+            c.extent.map_or_else(
+                || "none (all zero)".to_string(),
+                |(a, b)| format!("offsets {a}..={b}")
+            )
+        );
+    }
+    #[cfg(feature = "mbr-records")]
+    if let Some(h) = bootkit::mbr::hybrid(data) {
+        add_hybrid(&mut json, &mut text, &h);
+    }
+    json.push('}');
     Ok(Report { json, text })
+}
+
+/// The hybrid-MBR report: where the 0xEE record is, the other used records and the first overlapping pair. Records
+/// are described, never judged; the byte order of the two LBA fields is `diskkit`'s assumption (`docs/sources.md`).
+#[cfg(feature = "mbr-records")]
+fn add_hybrid(json: &mut String, text: &mut String, h: &bootkit::mbr::Hybrid) {
+    let others: Vec<String> = h
+        .others()
+        .map(|(slot, r)| {
+            format!(
+                "{{\"slot\":{slot},\"os_type\":{},\"boot_indicator\":{},\"starting_lba\":{},\"size_in_lba\":{}}}",
+                r.os_type, r.boot_indicator, r.starting_lba, r.size_in_lba
+            )
+        })
+        .collect();
+    let overlap = h
+        .overlap
+        .map_or_else(|| "null".to_string(), |(a, b)| format!("[{a},{b}]"));
+    let _ = write!(
+        json,
+        ",\"hybrid_mbr\":{{\"protective_slot\":{},\"others\":[{}],\"overlap\":{overlap}}}",
+        h.protective,
+        others.join(",")
+    );
+    let _ = writeln!(
+        text,
+        "hybrid MBR: protective record in slot {}, {} other used record(s), overlap: {}",
+        h.protective,
+        h.others().count(),
+        h.overlap.map_or_else(
+            || "none found".to_string(),
+            |(a, b)| format!("slots {a} and {b}")
+        )
+    );
+    for (slot, r) in h.others() {
+        let _ = writeln!(
+            text,
+            "  slot {slot}: type 0x{:02x}, start {}, size {}",
+            r.os_type, r.starting_lba, r.size_in_lba
+        );
+    }
 }
 
 fn cmd_entry(data: &[u8], path: &str) -> Result<Report, Failure> {
@@ -347,8 +425,32 @@ fn cmd_eltorito(path: &str) -> Result<Report, Failure> {
     Ok(Report { json, text })
 }
 
+/// A PE image starts with `MZ`. SBAT text could too (a component named `MZ...`), but one line of it reads `MZ,`
+/// there, so an `MZ` followed by a comma stays text and every input that was text before is read as before.
+fn is_pe(data: &[u8]) -> bool {
+    data.starts_with(b"MZ") && data.get(2) != Some(&b',')
+}
+
 fn cmd_sbat(data: &[u8]) -> Result<Report, Failure> {
-    let v = sbat::parse(data).map_err(|e| fail("invalid", format!("{e:?}"), 2))?;
+    let pe = is_pe(data);
+    let v = if pe {
+        sbat::parse_image(data).map_err(|e| match e {
+            sbat::ImageError::Section(sbat::SectionError::Missing) => {
+                fail("missing_section", "the image has no .sbat section", 2)
+            }
+            sbat::ImageError::Section(sbat::SectionError::Duplicate) => fail(
+                "duplicate_section",
+                "the image has more than one .sbat section; none is chosen",
+                2,
+            ),
+            sbat::ImageError::Section(sbat::SectionError::Pe(e)) => {
+                fail("invalid", format!("PE image: {e}"), 2)
+            }
+            sbat::ImageError::Text(e) => fail("invalid", format!(".sbat section: {e:?}"), 2),
+        })?
+    } else {
+        sbat::parse(data).map_err(|e| fail("invalid", format!("{e:?}"), 2))?
+    };
     let items: Vec<String> = v
         .iter()
         .map(|e| {
@@ -368,9 +470,34 @@ fn cmd_sbat(data: &[u8]) -> Result<Report, Failure> {
         let _ = writeln!(text, "{} generation {}", e.component, e.generation);
     }
     Ok(Report {
-        json: format!("{{\"kind\":\"sbat\",\"entries\":[{}]}}", items.join(",")),
+        json: format!(
+            "{{\"kind\":\"sbat\",{}\"entries\":[{}]}}",
+            if pe { "\"source\":\"pe_section\"," } else { "" },
+            items.join(",")
+        ),
         text,
     })
+}
+
+fn cmd_identify(data: &[u8]) -> Result<Report, Failure> {
+    let d = win::identify(data).map_err(|e| fail("invalid", format!("PE image: {e}"), 2))?;
+    let class = format!("{:?}", d.class);
+    let json = format!(
+        "{{\"kind\":\"identify\",\"machine\":{},\"machine_name\":{},\"subsystem\":{},\"subsystem_name\":{},\"class\":{}}}",
+        d.machine,
+        js_opt(d.machine_name),
+        d.subsystem,
+        js_opt(d.subsystem_name),
+        js(&class)
+    );
+    let text = format!(
+        "machine: 0x{:04x} ({})\nsubsystem: {} ({})\nclass: {class}\n",
+        d.machine,
+        d.machine_name.unwrap_or("unnamed"),
+        d.subsystem,
+        d.subsystem_name.unwrap_or("unnamed"),
+    );
+    Ok(Report { json, text })
 }
 
 fn cmd_loader(data: &[u8]) -> Result<Report, Failure> {
@@ -529,7 +656,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
     let [command, path] = positional[..] else {
         return Err(fail(
             "usage",
-            "usage: bootkit-cli <sector|entry|sbat|loader|grub|grubenv|eltorito|bcd> [--text] [--max-bytes N] <path>",
+            "usage: bootkit-cli <sector|entry|sbat|identify|loader|grub|grubenv|eltorito|bcd> [--text] [--max-bytes N] <path>",
             4,
         ));
     };
@@ -537,6 +664,7 @@ fn run(args: &[String]) -> Result<(Report, bool), Failure> {
         "sector" => cmd_sector(&read_bounded(path, max.min(SECTOR_READ), false)?)?,
         "entry" => cmd_entry(&read_bounded(path, max, true)?, path)?,
         "sbat" => cmd_sbat(&read_bounded(path, max, true)?)?,
+        "identify" => cmd_identify(&read_bounded(path, max, true)?)?,
         "loader" => cmd_loader(&read_bounded(path, max, true)?)?,
         "grub" => cmd_grub(&read_bounded(path, max, true)?)?,
         "grubenv" => cmd_grubenv(&read_bounded(path, max, true)?)?,
