@@ -6,7 +6,7 @@ A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`.
 - Integration tests live in `tests/` and use only the public API. Unit tests sit beside the code in
   `#[cfg(test)]` modules.
 - Dependencies: the owner answered yes to D2 on 2026-12-19 (ROADMAP.md): published sibling crates may be
-  dependencies, by a crates.io version requirement and never a path. The default library has none and stays
+  dependencies, by a crates.io version requirement and never a path. The default library depends only on `no_std` neighbour crates and stays
   `no_std` with `alloc`. `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85, no cargo features) is added as an **optional**
   dependency behind the feature `mbr-records` (off by default), because it is not `no_std`: its `readers`
   module uses `Vec` from the std prelude. It is there so `mbr.hybrid` reads partition records through
