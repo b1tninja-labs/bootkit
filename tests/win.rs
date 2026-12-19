@@ -119,3 +119,36 @@ fn win_bcd_devices() {}
 #[test]
 #[ignore = "win.bcd.real: not built; see ROADMAP.md"]
 fn win_bcd_real() {}
+
+/// A certificate table entry that is garbage (past the end, overlapping a section, inside the headers) does not
+/// hide the Machine and Subsystem fields.
+#[test]
+fn win_identify_survives_bad_certificate_table() {
+    use common::build_cert;
+    use pekit::header::{DataDirectory, Headers};
+
+    let secs = [Sec {
+        name: name(".text"),
+        data: b"code",
+    }];
+    for (offset, size) in [
+        (0xFFFF_FFF0, 0x100),
+        (0x200, 0xFFFF_FFFF),
+        (0xFFFF_FFFF, 0xFFFF_FFFF),
+        (0x200, 0x200),
+        (0x10, 0x10),
+    ] {
+        let img = build_cert(AMD64, 16, &secs, Some((offset, size)));
+        let h = Headers::parse(&img, &pekit::Limits::default()).unwrap();
+        assert_eq!(
+            h.certificate_directory(),
+            Some(DataDirectory {
+                virtual_address: offset,
+                size
+            })
+        );
+        let d = win::identify(&img).unwrap_or_else(|e| panic!("{offset:#x},{size:#x}: {e:?}"));
+        assert_eq!((d.machine, d.subsystem), (AMD64, 16));
+        assert_eq!(d.class, win::Class::WindowsBootApplication);
+    }
+}

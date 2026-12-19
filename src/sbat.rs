@@ -194,6 +194,8 @@ pub enum ImageError {
 /// PointerToRawData + SizeOfRawData` (padding included; [`parse`] ignores trailing NULs).
 ///
 /// The name must be exactly `.sbat` (the eight-byte field is NUL padded, so `.sbatx` does not match).
+/// The comparison is `pekit`'s `name_bytes()`, which stops at the first NUL, so a field of `.sbat`, a NUL
+/// and then other bytes also matches.
 /// A section with `SizeOfRawData` zero gives an empty slice. Only the headers and the section table
 /// are read, not the certificate table, so an image whose signature block is odd still gives its
 /// section. Nothing is judged: whether the metadata is acceptable is `sbkit`'s.

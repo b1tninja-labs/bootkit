@@ -234,3 +234,65 @@ fn sbat_level() {
 #[test]
 #[ignore = "sbat.grub: not built; see ROADMAP.md"]
 fn sbat_grub() {}
+
+/// The certificate table directory entries that are wrong in each way a signature block can be: past the end of
+/// the file, a size that runs past it, overlapping the `.sbat` section, and inside the headers.
+#[test]
+fn sbat_section_survives_bad_certificate_table() {
+    use common::build_cert;
+    use pekit::header::{DataDirectory, Headers};
+
+    let text = b"sbat,1,SBAT Version,sbat,1,u\ngrub,2\n";
+    let secs = [
+        Sec {
+            name: name(".text"),
+            data: b"code",
+        },
+        Sec {
+            name: name(".sbat"),
+            data: text,
+        },
+    ];
+    // `.sbat` is the second section: raw data at 0x400.
+    for (offset, size) in [
+        (0xFFFF_FFF0, 0x100),
+        (0x200, 0xFFFF_FFFF),
+        (0xFFFF_FFFF, 0xFFFF_FFFF),
+        (0x400, 0x200),
+        (0x300, 0x400),
+        (0x10, 0x10),
+    ] {
+        let img = build_cert(AMD64, 10, &secs, Some((offset, size)));
+        // The builder put the entry where pekit reads it.
+        let h = Headers::parse(&img, &pekit::Limits::default()).unwrap();
+        assert_eq!(
+            h.certificate_directory(),
+            Some(DataDirectory {
+                virtual_address: offset,
+                size
+            })
+        );
+        let raw = sbat::section(&img).unwrap_or_else(|e| panic!("{offset:#x},{size:#x}: {e:?}"));
+        assert_eq!(&raw[..text.len()], text, "{offset:#x},{size:#x}");
+        assert_eq!(sbat::parse_image(&img).unwrap().len(), 2);
+    }
+}
+
+/// A name field of `.sbat`, a NUL, then more bytes matches: `pekit`'s `name_bytes()` stops at the first NUL.
+/// This pins today's behaviour; it is not a claim that such an image is well formed.
+#[test]
+fn sbat_section_name_with_bytes_after_the_nul_matches() {
+    let text = b"sbat,1\n";
+    for n in [*b".sbat\0X\0", *b".sbat\0\0\0", *b".sbat\0\xFF\xFF"] {
+        let img = build(
+            AMD64,
+            10,
+            &[Sec {
+                name: n,
+                data: text,
+            }],
+        );
+        let raw = sbat::section(&img).unwrap_or_else(|e| panic!("{n:?}: {e:?}"));
+        assert_eq!(&raw[..text.len()], text, "{n:?}");
+    }
+}

@@ -25,13 +25,27 @@ fn put32(b: &mut [u8], at: usize, v: u32) {
 
 /// Header bytes only (0x200 long) with `sections` headers pointing at consecutive 0x200-aligned ranges.
 pub fn build(machine: u16, subsystem: u16, sections: &[Sec<'_>]) -> Vec<u8> {
+    build_cert(machine, subsystem, sections, None)
+}
+
+/// [`build`], with `cert` as the certificate table data directory entry `(file offset, size)` when given.
+/// The optional header then holds five data directories (`SizeOfOptionalHeader` 112 + 5 * 8,
+/// `NumberOfRvaAndSizes` at +108 of the optional header, entry 4 at +112 + 4 * 8), per `pekit::header`
+/// (`FIXED_PE32_PLUS`, `CERTIFICATE_INDEX`, `DIRECTORY_ENTRY_LEN`); nothing is sized from the entry.
+pub fn build_cert(
+    machine: u16,
+    subsystem: u16,
+    sections: &[Sec<'_>],
+    cert: Option<(u32, u32)>,
+) -> Vec<u8> {
+    let opt_len: usize = if cert.is_some() { 112 + 5 * 8 } else { 112 };
     let mut b = vec![0u8; 0x200];
     put32(&mut b, 0x3C, 0x80);
     b[0x80..0x84].copy_from_slice(b"PE\0\0");
     let coff = 0x84;
     put16(&mut b, coff, machine);
     put16(&mut b, coff + 2, u16::try_from(sections.len()).unwrap());
-    put16(&mut b, coff + 16, 112);
+    put16(&mut b, coff + 16, u16::try_from(opt_len).unwrap());
     let opt = coff + 20;
     put16(&mut b, opt, 0x20B);
     put32(&mut b, opt + 32, 0x1000); // SectionAlignment
@@ -43,7 +57,12 @@ pub fn build(machine: u16, subsystem: u16, sections: &[Sec<'_>]) -> Vec<u8> {
     );
     put32(&mut b, opt + 60, 0x200); // SizeOfHeaders
     put16(&mut b, opt + 68, subsystem);
-    let table = opt + 112;
+    if let Some((offset, size)) = cert {
+        put32(&mut b, opt + 108, 5); // NumberOfRvaAndSizes
+        put32(&mut b, opt + 112 + 4 * 8, offset);
+        put32(&mut b, opt + 112 + 4 * 8 + 4, size);
+    }
+    let table = opt + opt_len;
     let mut next = 0x200usize;
     for (i, s) in sections.iter().enumerate() {
         let h = table + 40 * i;

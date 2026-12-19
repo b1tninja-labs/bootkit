@@ -112,6 +112,24 @@ mod hybrid {
         assert!(mbr::hybrid(&big).is_some());
     }
 
+    /// Verified by running it: an unused (size 0) 0xEE record beside a used 0x83 record IS reported as a hybrid,
+    /// and `protective` is the index of that unused 0xEE record, because `diskkit` picks the first record whose
+    /// `OSType` is 0xEE without asking whether it is used.
+    #[test]
+    fn mbr_hybrid_unused_protective_record_is_still_the_protective_one() {
+        let s = sector(&[(0, 0xEE, 0, 0), (1, 0x83, 200, 50)]);
+        let h = mbr::hybrid(&s).expect("reported as hybrid");
+        assert_eq!(h.protective, 0);
+        assert!(!h.sector.records[0].is_used());
+        assert_eq!(h.others().map(|(i, _)| i).collect::<Vec<_>>(), [1]);
+
+        // With a used 0xEE record later, the first (unused) one is still `protective`; the used one is "other".
+        let s = sector(&[(0, 0xEE, 1, 0), (2, 0xEE, 1, 100), (1, 0x83, 200, 50)]);
+        let h = mbr::hybrid(&s).unwrap();
+        assert_eq!(h.protective, 0);
+        assert_eq!(h.others().map(|(i, _)| i).collect::<Vec<_>>(), [1, 2]);
+    }
+
     #[test]
     fn mbr_hybrid_is_not_reported_for_other_layouts() {
         // a well-formed protective MBR

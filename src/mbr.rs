@@ -104,7 +104,9 @@ impl Hybrid {
 ///
 /// Returns `None` for everything else: fewer than 512 bytes, a missing `0xAA55` signature, an MBR with
 /// no 0xEE record, and a protective MBR with no other used record (well formed or not). A record whose
-/// `OSType` or `SizeInLBA` is zero is not used, so it does not make a hybrid. Nothing here reads a
+/// `OSType` or `SizeInLBA` is zero is not used, so it does not make a hybrid. The 0xEE record itself need not
+/// be used: an unused 0xEE record (size zero) beside a used record is reported, and [`Hybrid::protective`] is
+/// its index, since `diskkit` takes the first 0xEE-typed record. Nothing here reads a
 /// record itself, allocates, or uses a declared size; the verdict is `diskkit`'s
 /// (`diskkit::probe::check_protective`).
 #[cfg(feature = "mbr-records")]
