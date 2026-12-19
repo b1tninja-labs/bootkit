@@ -56,14 +56,13 @@ release; if a test ever needs a real boot sector or image, keep it out of the pa
 (Already done 2026-12-05: `bootkit-cli` carries `version = "0.1.0"` next to its path.)
 
 - `bootkit-cli/Cargo.toml`: `bootkit = { path = "..", version = "0.1.0" }`; publish `bootkit` first.
-- (Unreleased, since owner decision D2 on 2026-12-19: `bootkit` depends on `pekit` 0.1.0, which is on the index, so the
-  order below is unchanged; 0.1.0 as published had no dependency.) `bootkit` 0.1.0 has no dependency at all, and its
-  dev-dependencies are none. Neighbour crates (`pekit`, `diskkit`,
-  `efikit`, ...) are not dependencies; if a later row adds one, it must be published first.
+- (Unreleased, since owner decision D2 on 2026-12-19: `bootkit` depends on `pekit` 0.1.0 and `fatkit` 0.1.0, which are on the index, so the
+  order below is unchanged; 0.1.0 as published had no dependency.) Any other neighbour crate (`diskkit`, `efikit`, ...) that a
+  later row adds must be published first.
 
 ## Publish order
 
-1. `bootkit` (the library). No dependency, so it goes first.
+1. `bootkit` (the library). Its only dependency, `fatkit`, is already on the index, so it goes first.
 2. `bootkit-cli`, only after the `bootkit` version it needs is on the index. `release.yml` does not publish it.
    Publishing it by Trusted Publishing needs its own entry (crates.io registers one repository, workflow file and
    environment per crate) and either a second job or a second workflow.

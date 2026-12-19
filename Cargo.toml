@@ -28,5 +28,10 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 
+[dependencies]
+# fatkit decides FAT12/16 against FAT32 (cluster count, fatgen103 "FAT Type Determination") for `vbr`; that rule is
+# not re-implemented here. No std feature exists in fatkit 0.1.0; it is `no_std` with `alloc`. Apache-2.0, MSRV 1.85.
+fatkit = "0.1.0"
+
 [workspace]
 members = ["bootkit-cli"]

@@ -12,7 +12,7 @@ version order and menu sort, `SbatLevel` payloads, loader variable names and Win
 - El Torito boot records and catalogs (`eltorito`), from bytes the caller read out of an ISO image.
 - shim SBAT text, from an image's `.sbat` section or an `SbatLevel` payload (`sbat`).
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
-  digest (`mbr`); first-sector facts (`sector`).
+  digest (`mbr`); first-sector facts (`sector`); the boot-code extent of a FAT volume boot record (`vbr`).
 - systemd-boot `loader.conf` lines and the boot-loader interface variable names (`loader`).
 - A text scan of `grub.cfg`, nothing evaluated, and the `grubenv` environment block (`grub`).
 - The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the

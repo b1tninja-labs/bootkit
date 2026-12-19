@@ -37,6 +37,7 @@ const LOCAL: &[&str] = &[
     "`diskkit`",
     "`iso9660`",
     "`ntfskit`",
+    "`fatkit`",
     "`efikit`",
     "`pekit`",
     "`sbkit`",

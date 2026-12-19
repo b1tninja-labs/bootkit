@@ -11,6 +11,7 @@ pub mod loader;
 pub mod mbr;
 pub mod sbat;
 pub mod sector;
+pub mod vbr;
 pub mod version;
 pub mod win;
 

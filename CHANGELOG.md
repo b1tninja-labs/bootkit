@@ -11,6 +11,10 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   table does not hide it.
 - `win::identify`: a PE image described by its Machine and Subsystem fields (16 Windows boot application, 10 to 13 EFI).
   Subsystem 16 is `winload.efi`'s and `bootmgr.efi`'s, not `bootmgfw.efi`'s (10).
+- `vbr::fat_code` (`vbr.fat.code`): where the boot code of a FAT volume boot record lies: starts at 62 (FAT12, FAT16)
+  or 90 (FAT32), ends at 510, the jump form and the first and last non-zero code byte. **New dependency: `fatkit`
+  0.1.0** (Apache-2.0, `no_std` with `alloc`, MSRV 1.85), which decides FAT12/16 against FAT32 by cluster count;
+  that rule is not re-implemented. `vbr.ntfs.code` stays open: `ntfskit` publishes no boot-code offset.
 - `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
   section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
