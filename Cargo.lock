@@ -6,6 +6,8 @@ version = 4
 name = "bootkit"
 version = "0.1.0"
 dependencies = [
+ "diskkit",
+ "fatkit",
  "pekit",
 ]
 
@@ -15,6 +17,18 @@ version = "0.1.0"
 dependencies = [
  "bootkit",
 ]
+
+[[package]]
+name = "diskkit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95cb9ad14738271c45210daf32de0d6e151f1f7b4901db34b72de7d25fc167c1"
+
+[[package]]
+name = "fatkit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce5dcf2cbf16856b7f8c0e584565a20235240a4f3efc31aa956ef0967315da66"
 
 [[package]]
 name = "pekit"

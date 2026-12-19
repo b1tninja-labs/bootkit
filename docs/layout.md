@@ -5,13 +5,22 @@ A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`.
 - Library code lives under `src/`; keep `lib.rs` to module declarations and re-exports.
 - Integration tests live in `tests/` and use only the public API. Unit tests sit beside the code in
   `#[cfg(test)]` modules.
+- Dependencies: the owner answered yes to D2 on 2026-12-19 (ROADMAP.md): published sibling crates may be
+  dependencies, by a crates.io version requirement and never a path. The default library has none and stays
+  `no_std` with `alloc`. `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85, no cargo features) is added as an **optional**
+  dependency behind the feature `mbr-records` (off by default), because it is not `no_std`: its `readers`
+  module uses `Vec` from the std prelude. It is there so `mbr.hybrid` reads partition records through
+  `diskkit::mbr::Sector` and `diskkit::probe::check_protective` instead of re-parsing them. It gives the
+  0xEE-plus-other-used-record verdict (`Protection::Hybrid`), the records and an overlap check, and it does not
+  give an isohybrid test, a disk-size-independent bounds check, or a verified LBA byte order (its own
+  `docs/sources.md` says little-endian is assumed). CI and release run `--all-features` as well as the defaults.
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
 
 ## Dependencies
 
 The library is `no_std` with `alloc` and depends on published neighbour crates only (owner answer to D2,
-2026-12-19), by version, never by path. Each is added with its reason, and must itself be `no_std`, Apache-2.0 and
-need no more than Rust 1.85.
+2026-12-19), by version, never by path. Each is added with its reason, and must itself be Apache-2.0 and need no more than Rust 1.85
+and `no_std`, or else be optional behind a feature that is off by default (`diskkit`, above).
 
 - `fatkit` 0.1.0 (Apache-2.0, `no_std` with `alloc`, MSRV 1.85, no cargo features, no dependencies of its own): decides
   FAT12/16 against FAT32 for `vbr::fat_code`, which needs the cluster-count rule of fatgen103 "FAT Type

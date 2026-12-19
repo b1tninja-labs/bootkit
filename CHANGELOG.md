@@ -15,6 +15,11 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   or 90 (FAT32), ends at 510, the jump form and the first and last non-zero code byte. **New dependency: `fatkit`
   0.1.0** (Apache-2.0, `no_std` with `alloc`, MSRV 1.85), which decides FAT12/16 against FAT32 by cluster count;
   that rule is not re-implemented. `vbr.ntfs.code` stays open: `ntfskit` publishes no boot-code offset.
+- `mbr::hybrid` (`mbr.hybrid`), behind the new off-by-default feature `mbr-records`: reports block 0 that carries a
+  0xEE record and another used record, with the slot of the 0xEE record, the other used records and the first
+  overlapping pair. New optional dependency `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85), added because the owner
+  answered D2 yes and the records must be read by their owner and not re-parsed here; it is behind a feature because
+  it is not `no_std`. The default library has no dependency. No isohybrid detection: no source read (`mbr.isohybrid`).
 - `src.recheck`: `tests/spec.rs::src_recheck` checks that each source a built row cites has a sha256 in a dated
   section of `docs/sources.md`; anchors and source notes no longer say web-read for sources since re-read raw.
 - `eltorito`: boot record, validation entry, boot entries, section headers; `bootkit-cli eltorito <image>`.
@@ -40,7 +45,7 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   does: CR ends a line, a tab separates, white space before the key is dropped and nothing after a NUL byte
   is read. `loader::parse` also removes trailing white space and one pair of quotes around a value; entry
   values stay literal, as the Boot Loader Specification says.
-- `ROADMAP.md` (46 rows, 31 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (47 rows, 35 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every
