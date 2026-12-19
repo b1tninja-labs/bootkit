@@ -18,7 +18,7 @@ version order and menu sort, `SbatLevel` payloads, loader variable names and Win
 - The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the
   Windows boot file paths (`win`).
 
-`ROADMAP.md` lists every obligation (47 rows, 35 built) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (47 rows, 36 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.

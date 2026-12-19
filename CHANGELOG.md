@@ -14,7 +14,13 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
 - `vbr::fat_code` (`vbr.fat.code`): where the boot code of a FAT volume boot record lies: starts at 62 (FAT12, FAT16)
   or 90 (FAT32), ends at 510, the jump form and the first and last non-zero code byte. **New dependency: `fatkit`
   0.1.0** (Apache-2.0, `no_std` with `alloc`, MSRV 1.85), which decides FAT12/16 against FAT32 by cluster count;
-  that rule is not re-implemented. `vbr.ntfs.code` stays open: `ntfskit` publishes no boot-code offset.
+  that rule is not re-implemented.
+- `vbr::ntfs_code` (`vbr.ntfs.code`): where the boot code of an NTFS boot sector lies: bytes 84 to 509, the jump form and the
+  first and last non-zero code byte. **The layout is secondary-sourced** (libyal libfsntfs documentation, read raw at a
+  pinned commit; not a Microsoft document, and that page marks the exact end of the code as unknown, so the end is the
+  signature offset). **New dependency: `ntfskit` 0.1.1** (crates.io, Apache-2.0, `no_std`, no dependencies, no features,
+  MSRV 1.85): `boot::BootSector::parse` decides whether the sector is an NTFS boot sector; it publishes no boot-code
+  offset, so 84 is a constant here. `VbrError` gains `NotNtfs`.
 - `mbr::hybrid` (`mbr.hybrid`), behind the new off-by-default feature `mbr-records`: reports block 0 that carries a
   0xEE record and another used record, with the slot of the 0xEE record, the other used records and the first
   overlapping pair. New optional dependency `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85), added because the owner

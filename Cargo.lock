@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "diskkit",
  "fatkit",
+ "ntfskit",
  "pekit",
 ]
 
@@ -29,6 +30,12 @@ name = "fatkit"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce5dcf2cbf16856b7f8c0e584565a20235240a4f3efc31aa956ef0967315da66"
+
+[[package]]
+name = "ntfskit"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e659f37e6f9fa291f9dba67c8a57dd2980d74eb43de0063490701b56dede484"
 
 [[package]]
 name = "pekit"

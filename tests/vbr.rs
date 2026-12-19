@@ -1,4 +1,4 @@
-//! Rows `vbr.fat.code` (built), `vbr.ntfs.code` and `vbr.exfat.code` (stubs: each stays `#[ignore]` with its row id
+//! Rows `vbr.fat.code` and `vbr.ntfs.code` (built) and `vbr.exfat.code` (a stub: it stays `#[ignore]` with its row id
 //! until the row is built; never delete one).
 
 use bootkit::sector::Jump;
@@ -165,9 +165,123 @@ fn vbr_fat_code_hostile() {
     let _ = vbr::fat_code(&s);
 }
 
+/// A boot sector `ntfskit` accepts: 512-byte sectors, 4 KiB clusters, 1 MiB volume, 1,024-byte records. The field
+/// offsets are `ntfskit`'s (`ntfs.boot.bpb`); the code region around them is libfsntfs's (secondary).
+fn ntfs() -> [u8; 512] {
+    let mut s = [0u8; 512];
+    s[0..3].copy_from_slice(&[0xEB, 0x52, 0x90]);
+    s[3..11].copy_from_slice(b"NTFS    ");
+    put16(&mut s, 11, 512);
+    s[13] = 8;
+    s[21] = 0xF8;
+    s[40..48].copy_from_slice(&2048u64.to_le_bytes());
+    s[48..56].copy_from_slice(&4u64.to_le_bytes());
+    s[56..64].copy_from_slice(&100u64.to_le_bytes());
+    s[64] = 0xF6;
+    s[68] = 0xF6;
+    s[72..80].copy_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+    s[510] = 0x55;
+    s[511] = 0xAA;
+    s
+}
+
 #[test]
-#[ignore = "vbr.ntfs.code: not built; ntfskit documents no boot-code offset; see ROADMAP.md"]
-fn vbr_ntfs_code() {}
+fn vbr_ntfs_code() {
+    let s = ntfs();
+    let r = vbr::ntfs_code(&s).unwrap();
+    assert_eq!((r.code_start, r.code_end), (84, 510));
+    assert_eq!(r.jump, Jump::ShortWithNop);
+    assert_eq!(
+        r.extent, None,
+        "the BPB, the serial and the checksum are not code"
+    );
+
+    // The first byte of the code is 84 and the last is 509; neighbours belong to the BPB and the signature.
+    let mut t = ntfs();
+    t[84] = 0xFA;
+    t[509] = 0x01;
+    assert_eq!(vbr::ntfs_code(&t).unwrap().extent, Some((84, 509)));
+    let mut t = ntfs();
+    t[83] = 0xFF;
+    assert_eq!(
+        vbr::ntfs_code(&t).unwrap().extent,
+        None,
+        "83 is the checksum field"
+    );
+    let mut t = ntfs();
+    t[200] = 0x33;
+    t[300] = 0x44;
+    assert_eq!(vbr::ntfs_code(&t).unwrap().extent, Some((200, 300)));
+
+    // The jump form is reported, not required.
+    let mut j = ntfs();
+    j[0..3].copy_from_slice(&[0xE9, 0x10, 0x00]);
+    assert_eq!(vbr::ntfs_code(&j).unwrap().jump, Jump::Near);
+    j[0..3].copy_from_slice(&[0, 0, 0]);
+    assert_eq!(vbr::ntfs_code(&j).unwrap().jump, Jump::Other);
+
+    // Only the first 512 bytes are read.
+    let mut long = [0u8; 4096];
+    long[..512].copy_from_slice(&ntfs());
+    long[600] = 0xFF;
+    assert_eq!(vbr::ntfs_code(&long).unwrap().extent, None);
+
+    // Not NTFS: a FAT sector, no signature, a zero sector, and a geometry `ntfskit` refuses.
+    assert!(matches!(
+        vbr::ntfs_code(&fat16()),
+        Err(VbrError::NotNtfs(_))
+    ));
+    assert!(matches!(
+        vbr::ntfs_code(&[0u8; 512]),
+        Err(VbrError::NotNtfs(_))
+    ));
+    let mut nosig = ntfs();
+    nosig[510] = 0;
+    assert_eq!(
+        vbr::ntfs_code(&nosig),
+        Err(VbrError::NotNtfs("boot sector signature"))
+    );
+    let mut bad = ntfs();
+    put16(&mut bad, 11, 500);
+    assert_eq!(
+        vbr::ntfs_code(&bad),
+        Err(VbrError::NotNtfs("bytes per sector"))
+    );
+    // And the converse: an NTFS sector is not FAT.
+    assert!(matches!(vbr::fat_code(&ntfs()), Err(VbrError::NotFat(_))));
+    for n in 0..512 {
+        assert_eq!(vbr::ntfs_code(&ntfs()[..n]), Err(VbrError::TooShort), "{n}");
+    }
+}
+
+/// Every byte of the first 84 set to a few values, and the declared sizes at their maxima: no panic, and what is
+/// reported is inside the sector. The result is a plain value, so nothing is allocated from a declared size.
+#[test]
+fn vbr_ntfs_code_hostile() {
+    for at in 0..84 {
+        for v in [0x00, 0x01, 0x7F, 0x80, 0xFF] {
+            let mut s = ntfs();
+            s[at] = v;
+            if let Ok(r) = vbr::ntfs_code(&s) {
+                assert_eq!((r.code_start, r.code_end), (84, 510));
+                if let Some((a, b)) = r.extent {
+                    assert!(84 <= a && a <= b && b < 510);
+                }
+            }
+        }
+    }
+    let mut s = ntfs();
+    s[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
+    s[48..56].copy_from_slice(&u64::MAX.to_le_bytes());
+    s[56..64].copy_from_slice(&u64::MAX.to_le_bytes());
+    s[64] = 0x7F;
+    s[68] = 0x80;
+    let _ = vbr::ntfs_code(&s);
+    let mut s = [0xFFu8; 512];
+    let _ = vbr::ntfs_code(&s);
+    s[3..11].copy_from_slice(b"NTFS    ");
+    let _ = vbr::ntfs_code(&s);
+}
 
 #[test]
 #[ignore = "vbr.exfat.code: not built; see ROADMAP.md"]

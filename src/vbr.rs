@@ -13,8 +13,12 @@
 //! additional boot sectors (sector 2, the backup at `BPB_BkBootSec`) are `fatkit`'s: this module
 //! reads sector 0 only.
 //!
-//! The NTFS boot sector (`vbr.ntfs.code`) is not here: `ntfskit` documents no offset at which its
-//! boot code starts, and none is taken from memory.
+//! The NTFS boot sector ([`ntfs_code`], `vbr.ntfs.code`) is the same idea with one fixed layout: the
+//! boot code is bytes 84 to 509, after the four-byte checksum field at 80 and before the signature at 510. **That
+//! layout is secondary-sourced**: libyal's libfsntfs NTFS documentation, not a Microsoft document (MS-FSCC 5.3 names
+//! `$Boot` and gives no layout), and the same page marks the end of the boot code as not certain. `ntfskit`
+//! decides whether the sector is an NTFS boot sector at all; it publishes no boot-code offset, so 84 is a constant
+//! here.
 
 use crate::sector::{self, Jump};
 
@@ -61,6 +65,8 @@ pub enum VbrError {
     TooShort,
     /// `fatkit` does not accept the sector as the boot sector of a FAT volume; the text is its reason.
     NotFat(&'static str),
+    /// `ntfskit` does not accept the sector as the boot sector of an NTFS volume; the text is its reason.
+    NotNtfs(&'static str),
 }
 
 /// The caller's first sector, presented to `fatkit` as a volume of unknown length.
@@ -119,4 +125,60 @@ pub fn fat_code(sector: &[u8]) -> Result<FatBootCode, VbrError> {
         code_end: CODE_END,
         extent,
     })
+}
+
+/// Offset where the boot code starts in an NTFS boot sector: after the checksum field (80, four bytes).
+///
+/// Secondary source: libyal libfsntfs, "The volume header" table (bootcode at 84, 426 bytes). Not from Microsoft.
+pub const NTFS_CODE_START: usize = 84;
+
+/// Where the boot code of an NTFS boot sector lies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NtfsBootCode {
+    /// How the first three bytes jump, in the forms fatgen103 allows (NTFS volumes commonly use `EB 52 90`).
+    pub jump: Jump,
+    /// First byte after the BPB: [`NTFS_CODE_START`].
+    pub code_start: usize,
+    /// One past the last byte of the region: [`CODE_END`].
+    pub code_end: usize,
+    /// First and last non-zero offset (from the start of the sector) within
+    /// `code_start..code_end`, `None` when that region is all zero.
+    pub extent: Option<(usize, usize)>,
+}
+
+/// Report where the boot code of the NTFS boot sector in `sector` lies.
+///
+/// `sector` is sector 0 of a volume, 512 bytes or more; only its first 512 bytes are read. The layout of the
+/// region is secondary-sourced (see the module documentation) and the end of the code is bounded by the signature,
+/// not by a length the source is sure of: trailing bytes before 510 are reported as code if they are non-zero.
+/// Nothing is allocated and no declared size is used to size anything.
+///
+/// # Errors
+///
+/// [`VbrError::TooShort`] when `sector` has fewer than 512 bytes; [`VbrError::NotNtfs`] when `ntfskit` refuses it
+/// (wrong OEM identifier or signature, a geometry or record size the layout does not permit, an MFT outside the
+/// volume the sector itself declares).
+pub fn ntfs_code(sector: &[u8]) -> Result<NtfsBootCode, VbrError> {
+    let facts = sector::facts(sector).ok_or(VbrError::TooShort)?;
+    ntfskit::boot::BootSector::parse(sector).map_err(|e| VbrError::NotNtfs(ntfs_reason(e)))?;
+    let code = &sector[NTFS_CODE_START..CODE_END];
+    let extent =
+        crate::mbr::code_extent(code).map(|(a, b)| (a + NTFS_CODE_START, b + NTFS_CODE_START));
+    Ok(NtfsBootCode {
+        jump: facts.jump,
+        code_start: NTFS_CODE_START,
+        code_end: CODE_END,
+        extent,
+    })
+}
+
+fn ntfs_reason(e: ntfskit::Error) -> &'static str {
+    match e {
+        ntfskit::Error::Invalid(what)
+        | ntfskit::Error::Unsupported(what)
+        | ntfskit::Error::Corrupt(what)
+        | ntfskit::Error::Limit(what) => what,
+        ntfskit::Error::Truncated => "truncated sector",
+        ntfskit::Error::Source => "byte source failed",
+    }
 }
