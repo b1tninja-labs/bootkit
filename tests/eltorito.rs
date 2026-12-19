@@ -150,8 +150,8 @@ fn eltorito_section_entry_bits_and_criteria() {
     cat.extend_from_slice(&boot_entry(0x00, 0x14, 0, 1, 32)); // bit 4 is reserved
     let c = eltorito::parse_catalog(&cat).unwrap();
     assert_eq!((c.entries.len(), c.end), (5, End::FinalHeader));
-    let section = |i: usize| match c.entries[i] {
-        Entry::Boot(b) => b,
+    let section = |i: usize| match c.entries.get(i) {
+        Some(Entry::Boot(b)) => *b,
         other => panic!("boot entry expected: {other:?}"),
     };
     let a = section(2);
