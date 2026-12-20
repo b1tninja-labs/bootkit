@@ -12,13 +12,14 @@ version order and menu sort, `SbatLevel` payloads, loader variable names and Win
 - El Torito boot records and catalogs (`eltorito`), from bytes the caller read out of an ISO image.
 - shim SBAT text, from an image's `.sbat` section or an `SbatLevel` payload (`sbat`).
 - The 440-byte boot-code region of a master boot record: extent, emptiness and a caller-supplied
-  digest (`mbr`); first-sector facts (`sector`); the boot-code extent of a FAT volume boot record (`vbr`).
+  digest (`mbr`); first-sector facts (`sector`); the boot-code extent of a FAT volume boot record (`vbr`); an image whose block 0 is an MBR and whose
+  sector 16 starts an ISO 9660 primary volume descriptor (`mbr::isohybrid`).
 - systemd-boot `loader.conf` lines and the boot-loader interface variable names (`loader`).
 - A text scan of `grub.cfg`, nothing evaluated, and the `grubenv` environment block (`grub`).
 - The Boot Loader Specification sort order and UAPI version comparison (`bls`, `version`), and the
   Windows boot file paths (`win`).
 
-`ROADMAP.md` lists every obligation (50 rows, 40 built) and `docs/sources.md` the sources.
+`ROADMAP.md` lists every obligation (50 rows, 41 built) and `docs/sources.md` the sources.
 Linux kernel images and unified kernel images are `vmlinuxkit`'s: an entry that names one is reported
 as naming it, nothing more. The crate describes; whether Secure Boot would allow an image is
 `sbkit`'s call.

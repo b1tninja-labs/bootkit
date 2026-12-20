@@ -54,9 +54,88 @@ fn mbr_code_digest() {
 #[ignore = "mbr.code.known: not built; see ROADMAP.md"]
 fn mbr_code_known() {}
 
+/// A hand-built start of an image: `len` bytes, an MBR signature when `sig`, a descriptor header at sector 16.
+fn iso_start(len: usize, sig: bool, header: [u8; 7]) -> Vec<u8> {
+    let mut v = vec![0u8; len];
+    if sig {
+        v[510] = 0x55;
+        v[511] = 0xAA;
+    }
+    let at = mbr::ISO_DESCRIPTOR_OFFSET;
+    if len >= at + 7 {
+        v[at..at + 7].copy_from_slice(&header);
+    }
+    v
+}
+
 #[test]
-#[ignore = "mbr.isohybrid: not built, no primary source read; see ROADMAP.md"]
-fn mbr_isohybrid() {}
+fn mbr_isohybrid() {
+    // sector 16 of 2 048-byte logical sectors is byte 32 768 (ECMA-119 7.3)
+    assert_eq!(mbr::ISO_DESCRIPTOR_OFFSET, 32768);
+    let pvd = *b"\x01CD001\x01";
+    let mut img = iso_start(34816, true, pvd);
+    assert_eq!(
+        mbr::isohybrid(&img),
+        Some(mbr::IsoHybrid { code_extent: None })
+    );
+    // the boot code extent is reported, and bytes 440 to 509 are not code
+    img[3] = 0xFA;
+    img[439] = 1;
+    img[440] = 0xFF;
+    assert_eq!(
+        mbr::isohybrid(&img),
+        Some(mbr::IsoHybrid {
+            code_extent: Some((3, 439))
+        })
+    );
+    // exactly enough bytes: sector 16 plus the 7 header bytes
+    let exact = iso_start(32768 + 7, true, pvd);
+    assert!(mbr::isohybrid(&exact).is_some());
+    // no MBR signature: a plain ISO 9660 image (the system area is all zero)
+    assert_eq!(mbr::isohybrid(&iso_start(34816, false, pvd)), None);
+    // each header byte is needed: type, identifier, version
+    for (i, bad) in [(0, 0u8), (0, 2), (1, b'X'), (5, b'2'), (6, 0), (6, 2)] {
+        let mut h = pvd;
+        h[i] = bad;
+        assert_eq!(mbr::isohybrid(&iso_start(34816, true, h)), None, "{i}");
+    }
+    // a descriptor one sector early or late is not at sector 16
+    let mut early = iso_start(34816, true, [0; 7]);
+    early[32768 - 2048..32768 - 2048 + 7].copy_from_slice(&pvd);
+    assert_eq!(mbr::isohybrid(&early), None);
+    // the signature is read in block 0 only
+    let mut elsewhere = iso_start(34816, false, pvd);
+    elsewhere[2048 + 510] = 0x55;
+    elsewhere[2048 + 511] = 0xAA;
+    assert_eq!(mbr::isohybrid(&elsewhere), None);
+}
+
+#[test]
+fn mbr_isohybrid_hostile() {
+    let pvd = *b"\x01CD001\x01";
+    let full = iso_start(34816, true, pvd);
+    // every shorter slice is None, never a panic, down to empty
+    for len in (0..=32768 + 6).filter(|l| l % 64 == 0 || *l > 32760) {
+        assert_eq!(mbr::isohybrid(&full[..len]), None, "{len}");
+    }
+    assert_eq!(mbr::isohybrid(&[]), None);
+    // a declared volume space size in the descriptor is never used: all ones changes nothing
+    let mut big = full.clone();
+    big[32768 + 80..32768 + 88].fill(0xFF);
+    assert_eq!(mbr::isohybrid(&big), mbr::isohybrid(&full));
+    // random bytes never panic
+    let mut x = 0x2545_F491_u32;
+    let mut junk = vec![0u8; 34816];
+    for _ in 0..50 {
+        for b in &mut junk {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            *b = x.to_le_bytes()[0];
+        }
+        let _ = mbr::isohybrid(&junk);
+    }
+}
 
 #[cfg(not(feature = "mbr-records"))]
 #[test]

@@ -29,6 +29,7 @@ const WEB: &[(&str, &str)] = &[
     ("missing boot manager", "os-bootmgr-missing"),
     ("fatgen103", "fatgen103.doc"),
     ("libfsntfs", "New Technologies File System (NTFS).asciidoc"),
+    ("SYSLINUX 6.03", "doc/isolinux.txt"),
 ];
 
 /// Anchor parts that cite no web source: files on disk, neighbour crates, this repository, and decisions.

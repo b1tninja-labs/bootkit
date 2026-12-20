@@ -293,3 +293,44 @@ The gnu.org manual page for the two sections could **not** be fetched again: `cu
 | libyal libfsntfs, `New Technologies File System (NTFS).asciidoc`, commit `a56ac28c5fb2eb6f8339ab2b32f0972b34cf529d` (136,980) | `dad8bb279aeac0d0390f3e645ee6117a590bc86137e4aef9ef010ddae77d2d18` | "The volume header ... is 512 bytes in size": 0/3 boot entry point (often `eb 52 90`, "a jump instruction to the bootcode at offset 84"), 3/8 `NTFS` and four spaces, 11/2 bytes per sector, ..., 72/8 serial, 80/4 checksum (not used by NTFS), **84/426 Bootcode**, 510/2 sector signature `0x55 0xaa`. 84 plus 426 is 510. The page itself flags, in its own markup, that the exact end of the bootcode and whether trailing values exist are not known; the end used here is the signature offset. `eb 52` jumps to 2 + 0x52 = 0x54 = 84, agreeing with the stated start |
 
 What this does not settle: whether bytes up to 510 are all code on every Windows version, whether the code begins at 84 on every version (the table is one description, not a Microsoft statement), and boot sectors on 4096-byte-sector media (the page says 512 bytes and `ntfskit` also reads the signature at 510). `bootkit` reports the offsets and the non-zero extent and judges nothing.
+
+### isohybrid (2026-12-19, for `mbr.isohybrid`)
+
+**Primary for the producing tool, GPL-2.0-or-later: read for facts only; no code, comment or test data was copied.** The
+SYSLINUX project's own documentation and the `isohybrid` utility. Fetched with `curl` into
+`D:\temp\claude\bootkit-research\isohybrid\` (outside any repository) from
+`https://git.kernel.org/pub/scm/boot/syslinux/syslinux.git/plain/<path>?h=syslinux-6.03`, pinned to the tag `syslinux-6.03`
+(annotated tag object `c7900e946e20e5711eca0fa0027a09c3399345b9`, commit `81ad566f155fac31089fde69c87059b217e7e9b6`, from
+`git ls-remote`). The three small files were read in full; `utils/isohybrid.c` was read in the regions that build the MBR
+(`initialise_mbr`, `check_banner`, `check_catalogue`, `read_catalogue`) and `main` (lines 440 to 735 and 940 to the end),
+not in the CRC table, GPT, APM and option-parsing regions. **`doc/isohybrid.txt` does not exist at this tag** (the path
+returns the cgit error page); the documentation of the tool is `man/isohybrid.1`, and the "hybrid" section of
+`doc/isolinux.txt`.
+
+| Source (bytes) | sha256 | Exact names, offsets and limits |
+|---|---|---|
+| `doc/isolinux.txt` (4,564) | `9fdf55b048f0cb0c3bd4c7ba8fa5199c93632c3b63186e2d4aede7019603cc7a` | section "HYBRID CD-ROM/HARD DISK MODE": from version 3.72 ISOLINUX supports a mode bootable from CD-ROM or from a device BIOS considers a hard disk; the `.iso` is post-processed with `isohybrid`, which "creates the necessary additional information" and pads the image to a multiple of 1 MB; "The ISO 9660 filesystem is encapsulated in a partition (which starts at offset zero, which may confuse some systems)"; `isolinux-debug.bin` has no hybrid support |
+| `man/isohybrid.1` (1,354) | `17807f411d97b72e598855435e67fc8de793d7f3dbdf36f5cf8bab6c2127b301` | `isohybrid` "modifies an ISO 9660 image ... to be bootable as a CD-ROM or as a hard disk"; options: heads default 64, sectors default 32, entry 1 to 4, offset default 0, type default 0x17, MBR id default random, `--uefi`, `--mac`, `--partok` |
+| `utils/isohybrid.c` (32,448) | `86f633433fdf25f7e63d39b1b2cacdb77cd018ec3adc17df8a375ea24288a42e` | what the tool writes (not a specification of what a reader must accept): block 0 is a 432-byte template (`isohdpfx`), then a 32-bit little-endian value at 432 (the boot image's start in 2 048-byte blocks times 4), zero at 436, the 32-bit MBR id at 440 (taken from the existing bytes 440 to 443 when it is not given, else random), two zero bytes, four 16-byte records at 446 (record 1 by default: 0x80, type, offset 0, size the padded image in 512-byte sectors; with `--uefi` the type is 0 and record 2 is type 0xEF, which it takes from the El Torito section entry whose platform id is 0xEF), `0x55 0xAA` at 510. It refuses an image whose El Torito boot record (sector 17) or catalog does not parse, and one whose boot image has not the bytes `FB C0 78 70` at offset 0x40 |
+| `utils/isohybrid.h` (988) | `5e4d54e975eca3d6c9dcc1fa11dd8c6e236516d53d7603ec7a60b246319bf5ac` | `BUFSIZE 2048`, `MBRSIZE 432` |
+
+ECMA-119 5th edition (`D:\reference\ecma\119-5.json`, sha256 `7db300c130688e0462161eaec45793b6d021bff933b60dd72b60b7e23f5c5063`,
+read through the JSON's section text; `primarysource` `iso_*` tools were not reachable): 7.2.1 the system area is logical
+sectors 0 to 15 and its content is not specified; 7.3 the volume descriptors are recorded in consecutive logical sectors
+starting at logical sector 16; 7.1.2 a logical sector is 2 048 bytes or the larger power of two within the sector data
+field; 9.1.2 type 1 is the primary volume descriptor; 9.1.3 `CD001`; 9.4.4 version 1 (Table 4: BP 1 type, BP 2 to 6 `CD001`,
+BP 7 version). The JSON's text of 9.4.3 spells the identifier `CD00l` with a letter, an extraction or print error; 9.1.3 and
+Table 4 say `CD001`.
+
+Observed on three real images, read-only, never copied (`D:\reference\isokit-isos`): `alpine-virt-3.25.0-x86_64.iso` and
+`debian-mini-amd64.iso` have `0x55 0xAA` at block 0 bytes 510 and 511, non-zero boot code from byte 0, a primary volume
+descriptor (type 1, `CD001`, version 1) at byte 32 768, a size that is a multiple of 1 MiB, record 1 active (0x80) with
+start 0 and type 0, record 2 of type 0xEF; the Debian image also has a third record. `Core-17.1.iso` has the whole system
+area zero, no signature, and a size that is not a multiple of 1 MiB: it is a plain ISO, and `isohybrid` reports it as not
+hybrid. All three have the primary volume descriptor at sector 16 and an El Torito boot record at sector 17.
+
+What this does not settle: SYSLINUX says what its tool writes, not that no other tool writes a signature in the system area
+(xorriso and others also produce such images; no source on them was read), so `isohybrid` describes bytes and does not name
+a producer. The partition record placement (the record that starts at offset zero) is documented and was seen on two
+images, and is not built: reading it means reading a record, which belongs to `diskkit` (behind the `mbr-records` feature).
+Logical sectors larger than 2 048 bytes are not handled.

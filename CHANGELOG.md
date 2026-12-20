@@ -25,7 +25,11 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   0xEE record and another used record, with the slot of the 0xEE record, the other used records and the first
   overlapping pair. New optional dependency `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85), added because the owner
   answered D2 yes and the records must be read by their owner and not re-parsed here; it is behind a feature because
-  it is not `no_std`. The default library depends only on `no_std` neighbour crates (`pekit`, `fatkit`, `ntfskit`), never on `diskkit`. No isohybrid detection: no source read (`mbr.isohybrid`).
+  it is not `no_std`. The default library depends only on `no_std` neighbour crates (`pekit`, `fatkit`, `ntfskit`), never on `diskkit`.
+- `mbr::isohybrid` (`mbr.isohybrid`), default build, no dependency: reports a slice whose block 0 has the `0xAA55`
+  signature and whose logical sector 16 starts a primary volume descriptor (ECMA-119 7.3, 9.4), with the boot-code
+  extent. SYSLINUX 6.03 documentation read raw (`docs/sources.md`); it describes bytes and does not name a producer, and the
+  partition record at offset zero is not read (that is `diskkit`'s).
 - `sbat.grub` is closed as a documentation row: the GRUB manual says only that the SBAT metadata is an `.sbat` data section
   of UTF-8 comma-separated values copied as is by `grub-mkimage --sbat`, which `sbat::parse` already reads; the `shim_lock`
   verifier and the `grub-mkimage` command are behaviour no parser can see. `tests/sbat.rs::sbat_grub` parses a CSV of the
@@ -61,7 +65,7 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   does: CR ends a line, a tab separates, white space before the key is dropped and nothing after a NUL byte
   is read. `loader::parse` also removes trailing white space and one pair of quotes around a value; entry
   values stay literal, as the Boot Loader Specification says.
-- `ROADMAP.md` (50 rows, 39 built) and `docs/sources.md` (sources and what is unverified).
+- `ROADMAP.md` (50 rows, 41 built) and `docs/sources.md` (sources and what is unverified).
 - `sbat::parse_level`: an `SbatLevel` payload as names and minimum generation numbers, with the
   product-specific `component.product` form; nothing is compared.
 - Hostile input (`boot.hostile.alloc`): `grub::scan` no longer walks the whole block stack on every

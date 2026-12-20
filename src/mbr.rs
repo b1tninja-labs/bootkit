@@ -7,7 +7,8 @@
 //!
 //! With the `mbr-records` feature (off by default, because `diskkit` is a `std` crate) `hybrid`
 //! reports a protective MBR that also carries other used records, reading every record through
-//! `diskkit` and never here.
+//! `diskkit` and never here. `isohybrid` is in the default build: it reads only the signature and the
+//! first volume descriptor header.
 
 /// Length of the boot-code region: the 440 bytes before the disk signature.
 ///
@@ -63,6 +64,53 @@ pub fn is_empty(code: &[u8]) -> bool {
 /// Run a caller-supplied digest over the boot code. The crate holds no hash implementation.
 pub fn digest_with<T>(code: &[u8], hash: impl FnOnce(&[u8]) -> T) -> T {
     hash(code)
+}
+
+/// Bytes in a logical sector, as assumed here: ECMA-119 7.1.2 makes it 2 048 or larger, and a larger one
+/// is not looked at (`isohybrid` reads a 2 048-byte layout only, as `ISOLINUX` does).
+const ISO_SECTOR: usize = 2048;
+
+/// Byte offset of the first volume descriptor of an ISO 9660 volume: logical sector 16 (ECMA-119 7.3) at
+/// 2 048 bytes each. Sectors 0 to 15, the system area, have no content specified by the standard
+/// (ECMA-119 7.2.1).
+pub const ISO_DESCRIPTOR_OFFSET: usize = 16 * ISO_SECTOR;
+
+/// Bytes of the descriptor header `isohybrid` looks at: type (BP 1), `CD001` (BP 2 to 6), version (BP 7).
+const ISO_HEADER_LEN: usize = 7;
+
+/// What `isohybrid` found in the first sectors of an image.
+///
+/// This says only that block 0 carries the `0xAA55` MBR signature *and* the first volume descriptor of an
+/// ISO 9660 volume is where ECMA-119 puts it. SYSLINUX's documentation says `isohybrid` makes an ISO image
+/// bootable as a hard disk by writing an MBR over the system area; it does not say that no other tool
+/// does, so the word is a description of the bytes and not of the tool that wrote them. Nothing here says
+/// whether the image boots, whether a record covers the volume, or which boot loader the code belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IsoHybrid {
+    /// Offsets of the first and last non-zero byte of the 440 bytes of boot code in block 0
+    /// ([`code_extent`]); `None` when they are all zero.
+    pub code_extent: Option<(usize, usize)>,
+}
+
+/// Report an image whose block 0 is an MBR (bytes 510 and 511 are `0x55 0xAA`) and whose logical sector 16
+/// starts a primary volume descriptor: type 1, standard identifier `CD001`, version 1 (ECMA-119 9.4.2 to
+/// 9.4.4), with 2 048-byte logical sectors.
+///
+/// `image` is the start of the image the caller read: at least [`ISO_DESCRIPTOR_OFFSET`] plus 7 bytes are
+/// needed, and bytes past that are not looked at. Returns `None` for a shorter slice, a missing signature
+/// and a missing descriptor. A volume whose first descriptor in sector 16 is a boot record (type 0) is
+/// not reported: the volume descriptors are not walked. The partition records are not read (they belong to
+/// `diskkit`; see `hybrid` behind the `mbr-records` feature), the declared volume size is not used, and nothing is allocated.
+#[must_use]
+pub fn isohybrid(image: &[u8]) -> Option<IsoHybrid> {
+    let code = boot_code(image).ok()?;
+    let header = image.get(ISO_DESCRIPTOR_OFFSET..ISO_DESCRIPTOR_OFFSET + ISO_HEADER_LEN)?;
+    if header != b"\x01CD001\x01" {
+        return None;
+    }
+    Some(IsoHybrid {
+        code_extent: code_extent(code),
+    })
 }
 
 /// A protective MBR that also carries other used partition records.
