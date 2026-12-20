@@ -26,6 +26,10 @@ Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is sti
   overlapping pair. New optional dependency `diskkit` 0.1.0 (Apache-2.0, MSRV 1.85), added because the owner
   answered D2 yes and the records must be read by their owner and not re-parsed here; it is behind a feature because
   it is not `no_std`. The default library depends only on `no_std` neighbour crates (`pekit`, `fatkit`, `ntfskit`), never on `diskkit`. No isohybrid detection: no source read (`mbr.isohybrid`).
+- `sbat.grub` is closed as a documentation row: the GRUB manual says only that the SBAT metadata is an `.sbat` data section
+  of UTF-8 comma-separated values copied as is by `grub-mkimage --sbat`, which `sbat::parse` already reads; the `shim_lock`
+  verifier and the `grub-mkimage` command are behaviour no parser can see. `tests/sbat.rs::sbat_grub` parses a CSV of the
+  crate's own making. GRUB's UTF-8 against shim's ASCII is an open question; `sbat::parse` is unchanged.
 - `bootkit-cli sbat` reads the `.sbat` section of a PE image (`cli.sbat-image`): an `MZ` header not followed by a comma
   selects the image path, anything else is text as before. No such section is the error kind `missing_section`, two are
   `duplicate_section` (exit 2). The image is read whole, up to `--max-bytes`.

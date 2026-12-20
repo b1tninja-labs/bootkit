@@ -231,9 +231,35 @@ fn sbat_level() {
     assert_eq!(sbat::parse_level(&[0xFF]), Err(SbatError::NotAscii));
 }
 
+/// `sbat.grub` is a documentation row. GRUB's manual says only that a CSV file is copied as is into the `.sbat`
+/// section; this file is the crate's own construction (names, numbers and URLs are made up, it is not a GRUB or
+/// distribution example) shaped as that CSV: the upstream `grub` line first, then a vendor line.
 #[test]
-#[ignore = "sbat.grub: not built; see ROADMAP.md"]
-fn sbat_grub() {}
+fn sbat_grub() {
+    let csv = b"sbat,1,SBAT Version,sbat,1,https://example.invalid/SBAT.md\n\
+        grub,3,Free Software Foundation,grub,2.14,https://example.invalid/grub\n\
+        grub.example,1,Example Vendor,grub2,2.14-1,https://example.invalid/pkg/grub2\n";
+    let v = sbat::parse(csv).unwrap();
+    assert_eq!(v.len(), 3);
+    // file order is kept, so a caller can see which line is the `grub` line and which is the vendor's
+    assert_eq!(v[1].component, "grub");
+    assert_eq!(v[1].generation, 3);
+    assert_eq!(v[1].vendor_name, Some("Free Software Foundation"));
+    assert_eq!(v[1].version, Some("2.14"));
+    assert_eq!(v[2].component, "grub.example");
+    assert_eq!(v[2].generation, 1);
+    assert_eq!(v[2].package_name, Some("grub2"));
+    assert_eq!(v[2].version, Some("2.14-1"));
+    assert_eq!(v[2].url, Some("https://example.invalid/pkg/grub2"));
+    // the dot form of the vendor line is the one `sbat.level` already describes
+    let level = sbat::parse_level(csv).unwrap();
+    assert_eq!(level.minimums[1].name, "grub");
+    assert_eq!(level.minimums[1].product_specific(), None);
+    assert_eq!(
+        level.minimums[2].product_specific(),
+        Some(("grub", "example"))
+    );
+}
 
 /// The certificate table directory entries that are wrong in each way a signature block can be: past the end of
 /// the file, a size that runs past it, overlapping the `.sbat` section, and inside the headers.
