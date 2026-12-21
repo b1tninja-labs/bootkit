@@ -1,6 +1,6 @@
 [package]
 name = "bootkit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Read-only, sans-I/O examiner for boot artifacts: Boot Loader Specification entries, shim SBAT metadata and MBR boot-code regions. Examines only; never boots, runs or installs anything"

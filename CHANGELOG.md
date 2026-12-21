@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-21
+
 Not in the published 0.1.0 crates. The version in both `Cargo.toml` files is still 0.1.0.
 
 - `pekit` 0.1.0 is now a dependency (owner decision D2; crates.io, Apache-2.0, `no_std`, no features, MSRV 1.85): PE headers

@@ -1,6 +1,6 @@
 [package]
 name = "bootkit-cli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Command-line front end of bootkit: examines one boot artifact (boot sector, boot entry, SBAT text or a PE image's .sbat section, a PE image's Machine and Subsystem, loader.conf, grub.cfg) and prints JSON or a human view. Examines only; never boots, runs or installs anything."
@@ -22,7 +22,7 @@ path = "src/main.rs"
 mbr-records = ["bootkit/mbr-records"]
 
 [dependencies]
-bootkit = { path = "..", version = "0.1.0" }
+bootkit = { path = "..", version = "0.1.1" }
 
 [lints.rust]
 unsafe_code = "forbid"
